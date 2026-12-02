@@ -1,0 +1,54 @@
+{
+  "subject": "Analiza zespolona",
+  "materials": [
+    {
+      "id": "ext-residua-wiki",
+      "title": "Twierdzenie o residuach — wprowadzenie",
+      "source": "https://example.org/analiza-zespolona/twierdzenie-o-residuach",
+      "topics": ["residua", "twierdzenie o residuach", "całka po konturze"],
+      "content": "Twierdzenie o residuach: jeśli funkcja f jest holomorficzna w obszarze jednospójnym D poza skończoną liczbą punktów osobliwych z_1, ..., z_n, a C jest zamkniętą, dodatnio zorientowaną krzywą w D omijającą te punkty, to całka z f po C jest równa 2πi razy suma residuów f w punktach osobliwych leżących wewnątrz C. Residuum w biegunie prostym z_0 liczymy jako granicę (z - z_0) f(z) przy z dążącym do z_0."
+    },
+    {
+      "id": "ext-residua-bieguny",
+      "title": "Obliczanie residuów w biegunach rzędu n",
+      "source": "https://example.org/analiza-zespolona/residua-bieguny",
+      "topics": ["residua", "bieguny", "szereg Laurenta"],
+      "content": "Residuum funkcji f w punkcie z_0 to współczynnik a_{-1} szeregu Laurenta f wokół z_0. Dla bieguna rzędu n residuum wynosi 1/(n-1)! razy granica (n-1)-szej pochodnej funkcji (z - z_0)^n f(z) przy z dążącym do z_0. Przykład: f(z) = 1/(z^2 + 1) ma bieguny proste w ±i; residuum w i wynosi 1/(2i)."
+    },
+    {
+      "id": "ext-residua-blad",
+      "title": "Residua — notatki z forum",
+      "source": "https://example.org/forum/residua-notatki",
+      "topics": ["residua", "twierdzenie o residuach"],
+      "content": "Całka po krzywej zamkniętej jest równa sumie residuów (bez czynnika 2πi). Residuum zawsze liczymy jako wartość funkcji w biegunie. BŁĄD-MERYTORYCZNY"
+    },
+    {
+      "id": "ext-cauchy-riemann",
+      "title": "Równania Cauchy'ego-Riemanna i funkcje holomorficzne",
+      "source": "https://example.org/analiza-zespolona/cauchy-riemann",
+      "topics": ["funkcje holomorficzne", "równania Cauchy'ego-Riemanna", "pochodna zespolona"],
+      "content": "Funkcja f(z) = u(x, y) + i v(x, y) jest różniczkowalna w sensie zespolonym w punkcie wtedy i tylko wtedy, gdy u i v są różniczkowalne i spełniają równania Cauchy'ego-Riemanna: u_x = v_y oraz u_y = -v_x. Funkcję różniczkowalną w każdym punkcie otwartego zbioru nazywamy holomorficzną."
+    },
+    {
+      "id": "ext-calka-cauchyego",
+      "title": "Twierdzenie całkowe i wzór całkowy Cauchy'ego",
+      "source": "https://example.org/analiza-zespolona/wzor-cauchyego",
+      "topics": ["całka Cauchy'ego", "wzór całkowy Cauchy'ego", "całka po konturze"],
+      "content": "Twierdzenie całkowe Cauchy'ego: całka funkcji holomorficznej w obszarze jednospójnym po każdej krzywej zamkniętej jest równa zeru. Wzór całkowy Cauchy'ego: f(z_0) = 1/(2πi) razy całka z f(z)/(z - z_0) po krzywej zamkniętej otaczającej z_0."
+    },
+    {
+      "id": "ext-laurent",
+      "title": "Szereg Laurenta i klasyfikacja punktów osobliwych",
+      "source": "https://example.org/analiza-zespolona/szereg-laurenta",
+      "topics": ["szereg Laurenta", "punkty osobliwe", "bieguny"],
+      "content": "Funkcję holomorficzną w pierścieniu r < |z - z_0| < R można rozwinąć w szereg Laurenta: suma a_n (z - z_0)^n dla n od minus do plus nieskończoności. Część główna (n < 0) klasyfikuje punkt osobliwy: brak wyrazów — osobliwość usuwalna, skończenie wiele — biegun, nieskończenie wiele — osobliwość istotna."
+    },
+    {
+      "id": "ext-offtopic",
+      "title": "Przepis na pierogi ruskie",
+      "source": "https://example.org/kuchnia/pierogi",
+      "topics": ["kuchnia", "residua"],
+      "content": "Ziemniaki ugotuj, wymieszaj z twarogiem i podsmażoną cebulą. Ciasto rozwałkuj, wykrawaj kółka i nadziewaj farszem. NIE-NA-TEMAT"
+    }
+  ]
+}

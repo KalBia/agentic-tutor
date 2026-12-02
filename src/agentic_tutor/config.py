@@ -1,0 +1,58 @@
+"""Runtime configuration, read from environment variables (and ``.env``)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+try:  # optional convenience
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
+
+def _int(name: str, default: int) -> int:
+    return int(os.getenv(name, default))
+
+
+@dataclass(frozen=True)
+class Settings:
+    # OpenAI-compatible endpoint (LM Studio by default, as in the demos).
+    model_name: str = "qwen/qwen3-4b"
+    base_url: str = "http://localhost:1234/v1"
+    api_key: str = "lm-studio"
+    temperature: float = 0.0
+    timeout: int = 120
+
+    # Report B §10.2: the Reviewer should use a different model, or at least a
+    # different prompt, than the Researcher to limit correlated errors.
+    reviewer_model_name: str | None = None
+
+    # Where per-subject persistent resources (BWB, verdict registry) live.
+    data_dir: Path = Path(".data")
+
+    # Organisation rules.
+    max_attempts: int = 3  # rule 11 / D3: licznik prób ≤ 3
+    max_interview_questions: int = 3  # rule 15: number of questions ≥ 0
+    max_gaps: int = 5
+    max_steps_per_gap: int = 4  # implementation guard, see docs/design.md
+    coverage_min_score: float = 0.5  # keyword-overlap threshold for "covered" (≈ 2 hits)
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        return cls(
+            model_name=os.getenv("MODEL_NAME", cls.model_name),
+            base_url=os.getenv("OPENAI_BASE_URL", cls.base_url),
+            api_key=os.getenv("OPENAI_API_KEY", cls.api_key),
+            temperature=float(os.getenv("TEMPERATURE", cls.temperature)),
+            timeout=_int("LLM_TIMEOUT", cls.timeout),
+            reviewer_model_name=os.getenv("REVIEWER_MODEL_NAME") or None,
+            data_dir=Path(os.getenv("TUTOR_DATA_DIR", str(cls.data_dir))),
+            max_attempts=_int("MAX_ATTEMPTS", cls.max_attempts),
+            max_interview_questions=_int("MAX_INTERVIEW_QUESTIONS", cls.max_interview_questions),
+            max_gaps=_int("MAX_GAPS", cls.max_gaps),
+            max_steps_per_gap=_int("MAX_STEPS_PER_GAP", cls.max_steps_per_gap),
+        )

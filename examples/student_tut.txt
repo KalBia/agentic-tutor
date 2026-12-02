@@ -1,0 +1,7 @@
+twierdzenie o residuach
+examples/materials/wyklad_residua.md
+TUT
+Residuum to wspolczynnik a_{-1} szeregu Laurenta.
+Calka po krzywej zamknietej to 2*pi*i razy suma residuow wewnatrz krzywej.
+Res w biegunie prostym z0 to granica (z-z0)f(z).
+/koniec
