@@ -33,7 +33,8 @@ import argparse
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,14 @@ def _tuples(conn: Connection, sql: str, params: Sequence[Any] = ()) -> list[tupl
         return cur.fetchall()
 
 
+def _has_migrations_table(conn: Connection) -> bool:
+    """False on a database no runner has touched yet (resolved through search_path)."""
+    return _tuples(conn, "SELECT to_regclass('schema_migrations')")[0][0] is not None
+
+
 def applied_versions(conn: Connection) -> dict[int, str]:
+    if not _has_migrations_table(conn):
+        return {}
     rows = _tuples(conn, "SELECT version, name FROM schema_migrations ORDER BY version")
     return {version: name for version, name in rows}
 
@@ -115,8 +123,12 @@ def pending_migrations(conn: Connection) -> list[Migration]:
 
 
 def status(conn: Connection) -> Status:
-    conn.execute(SCHEMA_MIGRATIONS_SQL)  # a fresh database has nothing applied yet
-    applied = _tuples(conn, "SELECT version, name, applied_at FROM schema_migrations ORDER BY version")
+    """Applied and pending migrations; read-only (a fresh database has nothing applied)."""
+    applied = (
+        _tuples(conn, "SELECT version, name, applied_at FROM schema_migrations ORDER BY version")
+        if _has_migrations_table(conn)
+        else []
+    )
     return Status(
         applied=applied,
         pending=pending_migrations(conn),
@@ -158,18 +170,25 @@ def unlock(conn: Connection) -> None:
     )
 
 
-def migrate(conn: Connection, *, dims: int | None = None) -> Status:
-    """Apply pending migrations under the advisory lock, then refresh the embedding index."""
+@contextmanager
+def locked(conn: Connection) -> Iterator[None]:
+    """Hold the runner's advisory lock for the block (``up`` and ``index`` both take it)."""
     with conn.transaction():
         lock(conn)
     try:
+        yield
+    finally:
+        with conn.transaction():
+            unlock(conn)
+
+
+def migrate(conn: Connection, *, dims: int | None = None) -> Status:
+    """Apply pending migrations under the advisory lock, then refresh the embedding index."""
+    with locked(conn):
         conn.execute(SCHEMA_MIGRATIONS_SQL)
         apply_migrations(conn)
         if dims is not None:
             ensure_embedding_index(conn, dims)
-    finally:
-        with conn.transaction():
-            unlock(conn)
     return status(conn)
 
 
@@ -189,8 +208,11 @@ def embedding_index_dims(conn: Connection) -> int | None:
 def ensure_embedding_index(conn: Connection, dims: int) -> None:
     """Create the hnsw cosine index on ``embedding::vector(dims)``.
 
-    An existing index for another dimension is replaced, so switching the
-    embeddings model only needs the new ``dims``.
+    An existing index for another dimension is replaced. Switching the
+    embeddings model to another dimension also needs the old embeddings
+    cleared first (``UPDATE bwb_fragments SET embedding = NULL``): the
+    dimension trigger rejects new ones while old ones exist, and the index
+    cannot be built over rows of another dimension.
     """
     if isinstance(dims, bool) or not isinstance(dims, int) or dims < 1:
         raise ValueError("embedding dimensions must be a positive integer")
@@ -235,6 +257,11 @@ def main(argv: list[str] | None = None) -> int:
         if env_dims and not env_dims.isdigit():
             parser.error(f"EMBEDDING_DIMS must be an integer, got {env_dims!r}")
         dims = int(env_dims) if env_dims else None
+    # Usage errors come before connecting, so they never wait for the database.
+    if dims is not None and dims < 1:
+        parser.error(f"--dims must be a positive integer, got {dims}")
+    if args.command == "index" and dims is None:
+        parser.error("index needs --dims N (or $EMBEDDING_DIMS)")
 
     try:
         conn = connect()
@@ -247,9 +274,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             _print_status(status(conn))
         elif args.command == "index":
-            if dims is None:
-                parser.error("index needs --dims N (or $EMBEDDING_DIMS)")
-            ensure_embedding_index(conn, dims)
+            assert dims is not None  # checked above
+            with locked(conn):  # never races a concurrent ``up --dims``
+                ensure_embedding_index(conn, dims)
             print(f"embedding index: hnsw cosine on embedding::vector({dims})")
         else:
             _print_status(migrate(conn, dims=dims))

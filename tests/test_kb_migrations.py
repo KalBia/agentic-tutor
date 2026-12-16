@@ -99,8 +99,37 @@ class TestDefaultDatabase:
         assert migrate.database_url() == "postgresql://tutor:tutor@localhost:5432/agentic_tutor"
 
 
+class TestCommandLineUsage:
+    """Usage errors are reported before connecting (nothing listens on port 1)."""
+
+    @pytest.mark.parametrize(
+        ("args", "error"),
+        [
+            (["index"], "index needs --dims"),
+            (["up", "--dims", "0"], "--dims must be a positive integer"),
+        ],
+    )
+    def test_bad_dims_fail_without_a_database(self, args, error):
+        env = dict(os.environ, DATABASE_URL="postgresql://nobody@127.0.0.1:1/none")
+        env.pop("EMBEDDING_DIMS", None)
+        result = subprocess.run(
+            [sys.executable, "-m", "agentic_tutor.kb.migrate", *args],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == 2
+        assert error in result.stderr
+        assert "cannot connect" not in result.stderr
+
+
 @pg
 class TestRunner:
+    def test_status_only_reads(self, fresh_db_url):
+        with psycopg.connect(fresh_db_url, autocommit=True) as conn:
+            status = migrate.status(conn)
+            assert status.applied == []
+            assert status.pending == migrate.find_migrations()
+            assert conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0] is None
+
     def test_migrations_apply_twice_without_error(self, fresh_db_url):
         expected = [(m.version, m.name) for m in migrate.find_migrations()]
         with psycopg.connect(fresh_db_url, autocommit=True) as conn:

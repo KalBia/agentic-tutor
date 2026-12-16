@@ -39,7 +39,10 @@ files in ``migrations/``; the runner (:mod:`agentic_tutor.kb.migrate`) applies
 each one in its own transaction and records it in ``schema_migrations``.
 The ``vector`` extension is installed in the first schema of ``search_path``
 (``public`` by default), so clients must keep that schema in their own
-``search_path``.
+``search_path``. pgvector >= 0.8 is required, and since it is not a trusted
+extension, the first ``up`` needs a superuser unless an administrator created
+the extension beforehand (the ``POSTGRES_USER`` of ``docker-compose.yml`` is one).
+``status`` only reads.
 
 ``bwb_fragments.embedding`` is an untyped ``vector`` so any embeddings model
 fits. A cosine (hnsw) index needs a fixed dimension, so it is created once the

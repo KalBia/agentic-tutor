@@ -6,6 +6,9 @@
 -- Enum values are the domain values of agentic_tutor.ontology
 -- (FragmentStatus, SourceType, VerdictKind) and must stay identical to them.
 
+-- pgvector is not a trusted extension: creating it needs a superuser (the
+-- POSTGRES_USER of docker-compose.yml and CI is one). On a managed database,
+-- have an administrator create it first; this statement is then a no-op.
 CREATE EXTENSION IF NOT EXISTS vector;
 
 -- ---------------------------------------------------------------------------
