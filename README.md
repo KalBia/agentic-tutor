@@ -28,7 +28,7 @@ AgentStudenta ── StartSesji ──► Nadzorca (LOKAJ, deterministic)
 ```bash
 uv sync                      # Python ≥ 3.11; add --extra docs for PDF materials
 cp .env.example .env         # point to any OpenAI-compatible endpoint (LM Studio by default)
-uv run pytest                # 23 tests, no LLM needed (deterministic fake)
+uv run pytest                # no LLM needed (deterministic fake); database tests need TEST_DATABASE_URL
 
 uv run agentic-tutor run --trace                       # new session, prints FIPA-ACL transcript
 uv run agentic-tutor run --continue                    # continued session (reuses BWB and goal)
@@ -37,7 +37,10 @@ uv run agentic-tutor graph                             # Mermaid diagram of the 
 ```
 
 Example materials: `examples/materials/wyklad_residua.md`. The demo search catalog
-covers the subject *Analiza zespolona* (`src/agentic_tutor/data/catalog/`).
+covers the subject *Analiza zespolona* (`src/agentic_tutor/data/catalog/`). The Researcher
+uses web search (Tavily or Brave, chosen with `SEARCH_PROVIDER` and the matching API key)
+when one is configured, otherwise this catalog. Course materials can be TXT, MD, PDF, PPTX
+or HTML.
 During a session, `/koniec` ends it (neutral) and `/zglos <fragment_id> <opis>` reports
 an inconsistency to the Reviewer.
 
@@ -52,10 +55,20 @@ The page lets you upload course materials (TXT, MD, PDF, PPTX, HTML) and holds a
 chat — the agents are connected to it in Week 2. `cd web && npm run build` writes `web/dist`,
 which the backend then serves at http://127.0.0.1:8000/. Message protocol: [`web/README.md`](web/README.md).
 
+### Prototype (Week 1)
+
+`uv run python -m prototype` runs one complete TUT session (Report B happy path) on the actor
+runtime, with a deterministic stand-in for the LLM and a scripted student. Every message is
+printed in FIPA-ACL string form, followed by the message log table, the final session state and
+one check per success criterion. The exit code is 0 only when all checks pass. `--quiet` prints
+the table only. No LLM endpoint, database or UI is needed.
+
+The log checked against chapters 5 and 11 of Report B: [`docs/prototype-verification.md`](docs/prototype-verification.md).
+
 ### Database
 
 Storage still uses SQLite; the PostgreSQL + pgvector container is only the
-infrastructure for the migration and is not used by the code yet.
+infrastructure for the migration and is not used by the application yet.
 
 ```bash
 docker compose up -d --wait         # start the database and wait until it is healthy
@@ -68,6 +81,23 @@ Credentials, database name and host port come from `.env` (`POSTGRES_USER`,
 `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`); applications connect
 with `DATABASE_URL`.
 
+The migration runner reads `DATABASE_URL` from the environment and falls back to the
+value of `.env.example` (`postgresql+psycopg://tutor:tutor@localhost:5432/agentic_tutor`):
+
+```bash
+uv run python -m agentic_tutor.kb.migrate status          # applied / pending migrations
+uv run python -m agentic_tutor.kb.migrate up              # apply pending migrations
+uv run python -m agentic_tutor.kb.migrate up --dims 256   # also create the cosine index
+```
+
+`--dims N` (or `EMBEDDING_DIMS`) is optional: it creates the hnsw cosine index for an
+embeddings model of that dimension; without it every query still works with exact scans.
+The database tests are marked `pg` and are skipped unless `TEST_DATABASE_URL` is set:
+
+```bash
+TEST_DATABASE_URL=postgresql://tutor:tutor@localhost:5432/agentic_tutor uv run pytest -m pg
+```
+
 ## Layout
 
 ```
@@ -77,14 +107,21 @@ src/agentic_tutor/
   config.py           settings from env vars
   llm.py              LLM protocol + LangChain/OpenAI-compatible adapter
   runtime.py          wires the agents of one session
+  orchestrator/        actor runtime: mailboxes, message router, supervision tree
   agents/             supervisor, researcher, reviewer, diagnostician, tutor
   graph/              LangGraph state + session graph (BPMN processes)
   storage/            BWB + verdict registry (SQLite, append-only)
-  tools/              material search (static catalog stub), document parser
+  kb/                 pgvector schema, SQL migrations, PostgreSQL repository
+  tools/              web search, PDF / PPTX / HTML parsers, chunking, embeddings
+  api/                FastAPI: health, file upload, WebSocket skeleton
+  prototype.py        Week 1 prototype: one TUT session on the actor runtime
   cli.py              AgentStudenta (terminal UI)
+web/                  React (Vite) app: file upload and chat skeleton
 tests/                fake LLM + scripted student; safety properties and full sessions
 examples/             course demos (sequential, retry loop, parallel fan-out)
-docs/                 Report B and the design → code traceability map
+docs/                 Report B, plan, design → code traceability map, prototype verification
+docker-compose.yml    PostgreSQL + pgvector
+.github/              CI (lint, tests, database tests, web build)
 ```
 
 **Read [`docs/design.md`](docs/design.md)** for how each Gaia/BPMN/FIPA model maps
