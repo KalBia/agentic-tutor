@@ -15,7 +15,11 @@ The database enforces the safety properties of docs/design.md itself:
 
 * fragments can never be deleted (DELETE and TRUNCATE are rejected);
 * ``status`` can only change ``zaakceptowany`` → ``wycofany`` — any other
-  ``UPDATE`` of ``status`` is rejected, so |BWB| never decreases;
+  ``UPDATE`` of ``status`` is rejected;
+* the accepted fragment itself never changes: ``id``, ``subject``,
+  ``content``, ``source``, ``source_type`` and ``created_at`` are immutable
+  (only ``embedding`` and the metadata ``topics``, ``related``, ``difficulty``
+  may be updated), so |BWB| of a subject never decreases;
 * a verdict other than ``zaakceptowany`` needs a non-empty justification;
 * the verdict register rejects UPDATE, DELETE and TRUNCATE;
 * all stored embeddings share one dimension.

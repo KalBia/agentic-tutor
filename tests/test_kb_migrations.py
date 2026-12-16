@@ -171,16 +171,41 @@ class TestFragmentRules:
         with pytest.raises(errors.CheckViolation):
             insert_fragment(sandbox, status="aktywny")
 
-    def test_other_columns_stay_editable(self, sandbox):
+    @pytest.mark.parametrize(
+        ("column", "value"),
+        [
+            ("id", "frag-other"),
+            ("subject", "Algebra liniowa"),  # would shrink the BWB of the subject
+            ("content", "unverified text"),  # would bypass the Reviewer
+            ("source", "another-source"),
+            ("source_type", "kurs"),
+            ("created_at", "2000-01-01T00:00:00Z"),
+        ],
+    )
+    def test_the_accepted_fragment_is_immutable(self, sandbox, column, value):
+        fragment_id = insert_fragment(sandbox)
+        with pytest.raises(errors.IntegrityError, match="is immutable"):
+            sandbox.execute(f"UPDATE bwb_fragments SET {column} = %s WHERE id = %s", (value, fragment_id))
+        count = sandbox.execute(
+            "SELECT COUNT(*) FROM bwb_fragments WHERE subject = 'Analiza zespolona' AND id = %s",
+            (fragment_id,),
+        ).fetchone()[0]
+        assert count == 1
+
+    def test_embedding_and_metadata_stay_editable(self, sandbox):
         fragment_id = insert_fragment(sandbox)
         sandbox.execute(
-            "UPDATE bwb_fragments SET embedding = %s::vector, source = %s WHERE id = %s",
-            ("[1,0,0]", "better-source", fragment_id),
+            "UPDATE bwb_fragments SET embedding = %s::vector, topics = %s, related = %s, "
+            "difficulty = 5 WHERE id = %s",
+            ("[1,0,0]", '["residua"]', '["frag-x"]', fragment_id),
         )
+        sandbox.execute("UPDATE bwb_fragments SET status = %s WHERE id = %s", (WITHDRAWN, fragment_id))
         row = sandbox.execute(
-            "SELECT source, status FROM bwb_fragments WHERE id = %s", (fragment_id,)
+            "SELECT topics, related, difficulty, status, embedding IS NOT NULL FROM bwb_fragments "
+            "WHERE id = %s",
+            (fragment_id,),
         ).fetchone()
-        assert row == ("better-source", ACCEPTED)
+        assert row == (["residua"], ["frag-x"], 5, WITHDRAWN, True)
 
     def test_fragment_constraints(self, sandbox):
         with pytest.raises(errors.CheckViolation):

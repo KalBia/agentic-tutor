@@ -22,8 +22,11 @@ CREATE TABLE IF NOT EXISTS subjects (
 --
 -- Invariants (docs/design.md, "Safety properties enforced in code"):
 --   * every fragment has a non-empty source;
---   * |BWB| never decreases: fragments are never deleted;
---   * status only changes zaakceptowany -> wycofany.
+--   * |BWB| never decreases: fragments are never deleted nor moved to another subject;
+--   * status only changes zaakceptowany -> wycofany;
+--   * what the Reviewer accepted stays as accepted: id, subject, content, source,
+--     source_type and created_at never change (embedding and the metadata
+--     topics, related and difficulty may be refined).
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS bwb_fragments (
@@ -112,6 +115,27 @@ CREATE TRIGGER bwb_fragments_status_guard BEFORE UPDATE OF status ON bwb_fragmen
     FOR EACH ROW
     WHEN (OLD.status <> 'zaakceptowany' OR NEW.status <> 'wycofany')
     EXECUTE FUNCTION bwb_fragments_guard_status();
+
+-- The verified fragment itself is immutable: changing its subject would shrink
+-- that subject's BWB, changing its content would bypass the Reviewer, and
+-- changing its id would break references (related, verdicts).
+CREATE OR REPLACE FUNCTION bwb_fragments_guard_immutable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION
+        'BWB fragment % is immutable: only status, embedding, topics, related and difficulty may change',
+        OLD.id
+        USING ERRCODE = 'integrity_constraint_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS bwb_fragments_immutable ON bwb_fragments;
+CREATE TRIGGER bwb_fragments_immutable BEFORE UPDATE ON bwb_fragments
+    FOR EACH ROW
+    WHEN ((OLD.id, OLD.subject, OLD.content, OLD.source, OLD.source_type, OLD.created_at)
+          IS DISTINCT FROM
+          (NEW.id, NEW.subject, NEW.content, NEW.source, NEW.source_type, NEW.created_at))
+    EXECUTE FUNCTION bwb_fragments_guard_immutable();
 
 -- All embeddings share the dimension of the first stored one; a second
 -- dimension would break cosine distance between fragments.
