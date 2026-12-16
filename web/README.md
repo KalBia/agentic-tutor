@@ -34,7 +34,7 @@ npm run lint                # oxlint, as shipped by the Vite template
 | Method | Path              | Description                                                                 |
 | ------ | ----------------- | --------------------------------------------------------------------------- |
 | GET    | `/api/health`     | `{"status": "ok"}`                                                          |
-| POST   | `/api/materials`  | multipart field `files` (several files); TXT, MD, PDF; 10 MB per file      |
+| POST   | `/api/materials`  | multipart field `files` (several files); TXT, MD, PDF, PPTX, HTML; 10 MB per file |
 
 `POST /api/materials` returns `200` with one entry per file, in the order sent:
 
@@ -48,7 +48,8 @@ npm run lint                # oxlint, as shipped by the Vite template
 ```
 
 A file that cannot be parsed does not affect the other files. A malformed request
-(missing `files` field, more than 20 files) is answered with `422` / `400`.
+(missing `files` field, more than 20 files) is answered with `422` / `400`, a
+request larger than the limits allow with `413` before it is read.
 
 ## WebSocket protocol
 
@@ -76,4 +77,7 @@ Server → client:
 
 An invalid frame (`malformed_json`, `invalid_message`, `unknown_type`,
 `binary_frame`, `session_not_started`, `session_already_started`) is answered
-with `error` and **the socket stays open**.
+with `error` and **the socket stays open**. Every client frame gets exactly one
+reply, in the order received; the app sends `start_session` once per connection
+and pairs each `ack` (or `invalid_message` / `session_not_started` error) with
+the oldest unanswered message.

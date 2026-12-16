@@ -14,7 +14,8 @@ export type FileReport = {
 /** 200: a report per file. 400: the request itself was rejected (e.g. too many files). */
 export type UploadReport = { files: FileReport[] } | { detail: string };
 
-export const ACCEPTED_EXTENSIONS = [".txt", ".md", ".pdf"];
+// Keep in sync with SUPPORTED_SUFFIXES in src/agentic_tutor/tools/parsers.py (checked by a test).
+export const ACCEPTED_EXTENSIONS = [".txt", ".md", ".pdf", ".pptx", ".html", ".htm"];
 export const MAX_UPLOAD_MB = 10;
 
 export async function uploadMaterials(files: File[]): Promise<UploadReport> {
@@ -28,11 +29,10 @@ export async function uploadMaterials(files: File[]): Promise<UploadReport> {
 // WebSocket: /api/ws/session — mirrors src/agentic_tutor/api/messages.py
 // ---------------------------------------------------------------------------
 
+export type StartSessionPayload = { goal: string | null; materials: string[] };
+
 export type ClientMessage =
-  | {
-      type: "start_session";
-      payload: { goal: string | null; materials: string[] };
-    }
+  | { type: "start_session"; payload: StartSessionPayload }
   | { type: "message"; payload: { text: string } }
   | { type: "ping"; payload: Record<string, never> };
 
@@ -64,6 +64,7 @@ function parseServerMessage(data: unknown): ServerMessage | null {
 /**
  * One connection to `/api/ws/session`, opened lazily on the first `send()`.
  * After a disconnect the next `send()` opens a new connection (and so a new session).
+ * The server answers every frame with exactly one reply, in the order received.
  */
 export class SessionSocket {
   state: ConnectionState = "idle";
@@ -71,6 +72,7 @@ export class SessionSocket {
   private messageListeners = new Set<(message: ServerMessage) => void>();
   private socket: WebSocket | null = null;
   private opening: Promise<void> | null = null;
+  private sessionStart: Promise<void> | null = null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -90,6 +92,20 @@ export class SessionSocket {
   async send(message: ClientMessage): Promise<void> {
     if (!this.connected) await this.open();
     this.socket?.send(JSON.stringify(message));
+  }
+
+  /**
+   * Sends `start_session` once per connection: messages sent before the socket
+   * is open wait for that one start instead of starting the session again.
+   */
+  startSession(payload: StartSessionPayload): Promise<void> {
+    this.sessionStart ??= this.send({ type: "start_session", payload }).catch(
+      (error: unknown) => {
+        this.sessionStart = null; // a failed start may be retried
+        throw error;
+      },
+    );
+    return this.sessionStart;
   }
 
   close(): void {
@@ -121,6 +137,7 @@ export class SessionSocket {
       };
       socket.onclose = () => {
         this.opening = null;
+        this.sessionStart = null; // the next connection is a new session
         this.setState("closed");
         reject(new Error("The server closed the connection."));
       };

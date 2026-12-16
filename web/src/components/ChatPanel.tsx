@@ -18,6 +18,9 @@ type Props = {
   materials: string[];
 };
 
+/** Errors the server sends in reply to a `message` frame (one reply per frame, in order). */
+const MESSAGE_ERRORS = new Set(["invalid_message", "session_not_started"]);
+
 const CONNECTION_LABEL: Record<ConnectionState, string> = {
   idle: "Not connected",
   connecting: "Connecting…",
@@ -48,7 +51,17 @@ export default function ChatPanel({ socket, materials }: Props) {
   const list = useRef<HTMLUListElement>(null);
 
   useEffect(
-    () => socket.subscribe(() => setConnection(socket.state)),
+    () =>
+      socket.subscribe(() => {
+        setConnection(socket.state);
+        // no reply can come over a closed connection
+        if (socket.state === "closed")
+          setEntries((previous) =>
+            previous.map((entry) =>
+              entry.status === "pending" ? { ...entry, status: "failed" } : entry,
+            ),
+          );
+      }),
     [socket],
   );
 
@@ -64,7 +77,9 @@ export default function ChatPanel({ socket, materials }: Props) {
         } else if (message.type === "ack") {
           setEntries(oldest("acked"));
         } else if (message.type === "error") {
-          setEntries(oldest("failed"));
+          // other errors (e.g. session_already_started) answer no student message
+          if (MESSAGE_ERRORS.has(message.payload.reason))
+            setEntries(oldest("failed"));
           const text = `${message.payload.reason}: ${message.payload.detail}`;
           setEntries(append({ kind: "error", text }, nextId.current++));
         }
@@ -91,13 +106,8 @@ export default function ChatPanel({ socket, materials }: Props) {
       ),
     );
     try {
-      // a fresh connection has no session yet: start one, then send the message
-      if (socket.state !== "open") {
-        await socket.send({
-          type: "start_session",
-          payload: { goal: null, materials },
-        });
-      }
+      // once per connection, also when several messages are sent before it opens
+      await socket.startSession({ goal: null, materials });
       await socket.send({ type: "message", payload: { text: message } });
     } catch (error) {
       setEntries(

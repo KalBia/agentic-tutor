@@ -1,6 +1,7 @@
 """HTTP part of the web API: health, materials upload, static files."""
 
 import asyncio
+import re
 import threading
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from agentic_tutor.api import app as app_module
 from agentic_tutor.api.app import create_app
+from agentic_tutor.tools.parsers import SUPPORTED_SUFFIXES
 
 
 @pytest.fixture
@@ -188,3 +190,10 @@ def test_serves_built_web_app_when_dist_exists(tmp_path):
 def test_without_dist_the_root_is_not_served(tmp_path):
     with TestClient(create_app(static_dir=tmp_path / "dist")) as client:
         assert client.get("/").status_code == 404
+
+
+def test_the_web_app_offers_every_format_the_backend_parses():
+    protocol = Path(__file__).resolve().parents[1] / "web" / "src" / "protocol.ts"
+    match = re.search(r"ACCEPTED_EXTENSIONS = \[(.*?)\]", protocol.read_text(encoding="utf-8"))
+    assert match, "ACCEPTED_EXTENSIONS not found in web/src/protocol.ts"
+    assert set(re.findall(r'"(\.[a-z]+)"', match.group(1))) == SUPPORTED_SUFFIXES
