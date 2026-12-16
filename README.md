@@ -41,6 +41,22 @@ covers the subject *Analiza zespolona* (`src/agentic_tutor/data/catalog/`).
 During a session, `/koniec` ends it (neutral) and `/zglos <fragment_id> <opis>` reports
 an inconsistency to the Reviewer.
 
+### Database
+
+Storage still uses SQLite; the PostgreSQL + pgvector container is only the
+infrastructure for the migration and is not used by the code yet.
+
+```bash
+docker compose up -d --wait         # start the database and wait until it is healthy
+docker compose exec db psql -U tutor -d agentic_tutor   # connect (defaults from .env.example)
+docker compose stop                 # stop it, data is kept
+docker compose down -v              # remove the container and reset the data
+```
+
+Credentials, database name and host port come from `.env` (`POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`); applications connect
+with `DATABASE_URL`.
+
 ## Layout
 
 ```

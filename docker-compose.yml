@@ -1,0 +1,29 @@
+# Local PostgreSQL + pgvector for the BWB and the verdict register.
+# Settings come from the environment (or the .env file next to this file);
+# every variable has a default that is only meant for local development.
+
+services:
+  db:
+    image: pgvector/pgvector:pg19
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tutor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tutor}
+      POSTGRES_DB: ${POSTGRES_DB:-agentic_tutor}
+    ports:
+      # Host port is overridable with POSTGRES_PORT (keep DATABASE_URL in sync).
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Since PostgreSQL 18 the image keeps the data in /var/lib/postgresql/<major>/docker,
+      # so the whole directory is mounted (not /var/lib/postgresql/data as in older versions).
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # $$ is escaped so the variables are resolved inside the container.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  db-data:
