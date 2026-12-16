@@ -10,7 +10,7 @@ What it proves
         2  ZlecenieUzupełnieniaBazy     Nadzorca -> Researcher      request / agree
         3  ProśbaOMateriały /           Researcher -> AgentStudenta query-ref / inform
            PrzekazanieCeluiMateriałów
-        4  PrzekazanieMateriały /       Researcher -> Reviewer      request / inform
+        4  PrzekazanieMateriały /       Researcher -> Reviewer      request / agree, inform
            Werdykt                                                     (once per material)
         5  WynikUzupełnienia            Researcher -> Nadzorca      inform
         6  WybórTrybu                   Nadzorca -> AgentStudenta    query-ref / inform
@@ -320,11 +320,14 @@ class SessionActor(Actor):
     """Base class of the prototype's actors: an ``ask`` that also checks the exchange.
 
     ``Actor.ask`` pairs a reply by ``in_reply_to`` alone; here the caller also names
-    the Gaia exchange the reply must carry, so a wrong answer is reported, not used.
+    the Gaia exchange the reply must carry. The ask waits for that reply act only:
+    the ``agree`` that opens a FIPA-Request conversation keeps the exchange of the
+    request and is left to the ordinary handlers. A wrong final answer is reported
+    by the check below, not used.
     """
 
     async def ask_exchange(self, msg: ACLMessage, expected: GaiaProtocol) -> ACLMessage:
-        reply = await self.ask(msg)
+        reply = await self.ask(msg, accept=lambda answer: answer.gaia_protocol is expected)
         if reply.gaia_protocol is not expected:
             raise RuntimeError(
                 f"{self.name}: expected {expected.value} in reply to {msg.summary()}, "
@@ -538,6 +541,9 @@ class ResearcherActor(SessionActor):
     async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # cancel of the order's conversation
         self.closing = msg
 
+    async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
+        """The Reviewer's ``agree`` (11.1): the Werdykt is still to come, nothing to do."""
+
     async def on_zlecenie_uzupelnienia_bazy(self, order: ACLMessage) -> None:
         self._send(order.reply(Performative.AGREE))
         # ProśbaOMateriały (query-ref) / PrzekazanieCeluiMateriałów (inform), in the order's conversation.
@@ -565,8 +571,8 @@ class ResearcherActor(SessionActor):
     async def run_cycle(self, request: SupplementRequest) -> SupplementResult:
         """CYKL: the loop of ``ResearcherAgent.run_cycle``, with the Werdykt arriving as a message.
 
-        PrzekazanieMateriałów (request) -> Werdykt (inform), then the shared verdict
-        handling (attempt counter, revision, next candidate).
+        PrzekazanieMateriałów (request) -> agree -> Werdykt (inform), then the shared
+        verdict handling (attempt counter, revision, next candidate).
         """
         conversation_id = new_conversation_id(self.cast.session_id, "weryf")
         attempts = 0  # ProwadzenieLicznikaPrób
@@ -596,14 +602,20 @@ class ResearcherActor(SessionActor):
 
 
 class ReviewerActor(SessionActor):
-    """Reviewer (RECENZENT): verifies and writes to BWB; every verdict is an inform."""
+    """Reviewer (RECENZENT): agrees, then verifies, writes to BWB and sends the verdict.
+
+    11.1 maps PrzekazanieMateriałów / Werdykt onto ``request / (agree | refuse), inform``:
+    the ``agree`` answers the request, the verdict is the ``inform`` that ends the
+    conversation. Both carry the request's ``reply_with`` as ``in-reply-to``.
+    """
 
     def __init__(self, name: str, router: MessageRouter, agent: ReviewerAgent) -> None:
         super().__init__(name, router)
         self.agent = agent
 
     async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
-        self.tell(msg.sender, self.agent.handle_material(msg))
+        self.tell(msg.sender, msg.reply(Performative.AGREE))  # the verification can start
+        self.tell(msg.sender, self.agent.handle_material(msg))  # Werdykt (inform)
 
 
 class DiagnosticianActor(SessionActor):
@@ -800,18 +812,14 @@ def _exchange(
     receiver: AgentType,
     request: Performative,
     *replies: Performative,
-    reply_gaia: GaiaProtocol | None = None,
 ) -> list[Act]:
     """An initiating act followed by its reply acts, which go the other way.
 
-    A reply carries the Gaia protocol of the exchange unless it has its own name
-    (``reply_gaia``), like Werdykt for PrzekazanieMateriałów.
+    Every reply carries the Gaia protocol of the exchange; a reply with its own
+    name (Werdykt for PrzekazanieMateriałów) is written out by hand instead.
     """
     acts = [Act(exchange, gaia, sender, receiver, request, protocol)]
-    acts += [
-        Act(exchange, reply_gaia or gaia, receiver, sender, act, protocol, reply=True)
-        for act in replies
-    ]
+    acts += [Act(exchange, gaia, receiver, sender, act, protocol, reply=True) for act in replies]
     return acts
 
 
@@ -829,16 +837,11 @@ STU, NAD, RES, REV, DIA, TUT = (
 )
 REQUEST, QUERY = InteractionProtocol.FIPA_REQUEST, InteractionProtocol.FIPA_QUERY
 
-MATERIAL_ROUND = _exchange(  # PrzekazanieMateriałów (request) / Werdykt (inform)
-    4,
-    G.PRZEKAZANIE_MATERIALOW,
-    REQUEST,
-    RES,
-    REV,
-    Performative.REQUEST,
-    Performative.INFORM,
-    reply_gaia=G.WERDYKT,
-)
+MATERIAL_ROUND = [  # PrzekazanieMateriałów (request) / agree / Werdykt (inform), 11.1
+    Act(4, G.PRZEKAZANIE_MATERIALOW, RES, REV, Performative.REQUEST, REQUEST),
+    Act(4, G.PRZEKAZANIE_MATERIALOW, REV, RES, Performative.AGREE, REQUEST, reply=True),
+    Act(4, G.WERDYKT, REV, RES, Performative.INFORM, REQUEST, reply=True),
+]
 INTERVIEW_ROUND = _exchange(  # WywiadDiagnostyczny (query-ref) / inform (odp.)
     8, G.WYWIAD_DIAGNOSTYCZNY, QUERY, DIA, STU, Performative.QUERY_REF, Performative.INFORM
 )

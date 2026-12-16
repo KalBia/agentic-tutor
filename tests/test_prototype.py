@@ -61,7 +61,7 @@ def test_detailed_output_shows_every_message_in_fipa_acl_form(capsys):
     assert main([]) == 0
 
     out = capsys.readouterr().out
-    assert out.count("\n--- #") == 29  # 29 routed messages
+    assert out.count("\n--- #") == 31  # 31 routed messages
     for act in ("(request", "(agree", "(query-ref", "(inform", "(cancel"):
         assert act in out
     for field_name in (":conversation-id", ":reply-with", ":in-reply-to", ":ontology"):
@@ -82,7 +82,7 @@ async def test_run_meets_every_success_criterion():
     assert result.llm_calls == EXPECTED_LLM_CALLS
     assert result.foreign_llm == []
     assert result.dead_letters == []
-    assert len(result.records) == 29
+    assert len(result.records) == 31
     await assert_no_leaked_tasks()
 
 
@@ -146,9 +146,13 @@ CHOREOGRAPHY_11_1: list[Row] = [
         of=2,
         reply=True,
     ),  # the answer to ProśbaOMateriały has its own name
-    pair(G.PRZEKAZANIE_MATERIALOW, RESEARCHER, REVIEWER, Performative.REQUEST, REQUEST),  # course
+    pair(
+        G.PRZEKAZANIE_MATERIALOW, RESEARCHER, REVIEWER, Performative.REQUEST, REQUEST, Performative.AGREE
+    ),  # course material: agree, then the verdict
     again(G.WERDYKT, REVIEWER, RESEARCHER, Performative.INFORM, REQUEST, of=4, reply=True),
-    pair(G.PRZEKAZANIE_MATERIALOW, RESEARCHER, REVIEWER, Performative.REQUEST, REQUEST),  # external
+    pair(
+        G.PRZEKAZANIE_MATERIALOW, RESEARCHER, REVIEWER, Performative.REQUEST, REQUEST, Performative.AGREE
+    ),  # external material
     again(G.WERDYKT, REVIEWER, RESEARCHER, Performative.INFORM, REQUEST, of=6, reply=True),
     again(
         G.WYNIK_UZUPELNIENIA, RESEARCHER, SUPERVISOR, Performative.INFORM, REQUEST, of=1, reply=True
@@ -269,7 +273,7 @@ def test_rejected_material_ends_in_a_reported_failure(capsys):
         "the message log shows the 13 exchanges in order",
         "the StubLLM was the only LLM",
     ]
-    assert result.messages[10].performative is Performative.FAILURE  # WynikUzupełnienia
+    assert result.messages[12].performative is Performative.FAILURE  # WynikUzupełnienia
 
     assert main(["--quiet"], stub=StubLLM(accept_materials=False)) == 1
     out = capsys.readouterr().out
