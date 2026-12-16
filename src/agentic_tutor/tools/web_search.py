@@ -26,6 +26,7 @@ Provider APIs (checked against their documentation):
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -208,9 +209,11 @@ class WebMaterialSearch:
 
     Each result page is downloaded, converted to text and split into chunks;
     every chunk becomes one external ``Material`` whose ``source`` is the page
-    URL (``<url>#i`` when a page yields several). A page that cannot be
-    fetched or has too little text contributes its search snippet instead.
-    At most ``limit`` materials are returned, in the engine's ranking order.
+    URL (``<url>#i`` when a page yields several) and whose id is derived from
+    that source (:func:`material_id`). A page that cannot be fetched or has too
+    little text contributes its search snippet instead. At most ``limit``
+    materials are returned: the first chunk of every page in the engine's
+    ranking order, then the second chunks, and so on.
 
     A failing search request is logged and reported as "no results" so a
     provider outage does not abort the student's session.
@@ -253,27 +256,34 @@ class WebMaterialSearch:
             return []
 
         materials: list[Material] = []
+        pages: list[tuple[SearchResult, list[str]]] = []
         seen: set[str] = set()
+        # First round: one material per page, fetching pages lazily in ranking order,
+        # so one long page cannot take every slot.
         for result in results:
             if len(materials) >= limit:
                 break
             if result.url in seen:
                 continue
             seen.add(result.url)
-            text = self._page_text(result.url)
-            if len(text) < MIN_PAGE_CHARS:
-                text = result.snippet
-            chunks = chunk_text(text, max_chars=self.max_chars, overlap=self.overlap)
-            for i, chunk in enumerate(chunks[: limit - len(materials)], start=1):
-                materials.append(
-                    Material(
-                        title=result.title if len(chunks) == 1 else f"{result.title} (część {i})",
-                        content=chunk,
-                        source=result.url if len(chunks) == 1 else f"{result.url}#{i}",
-                        source_type=SourceType.EXTERNAL,
-                    )
-                )
+            chunks = self._page_chunks(result)
+            if chunks:
+                pages.append((result, chunks))
+                materials.append(_material(result, chunks, 0))
+        # Later rounds: the next chunk of every page, still in ranking order.
+        index = 1
+        while len(materials) < limit and any(index < len(chunks) for _, chunks in pages):
+            for result, chunks in pages:
+                if index < len(chunks) and len(materials) < limit:
+                    materials.append(_material(result, chunks, index))
+            index += 1
         return materials
+
+    def _page_chunks(self, result: SearchResult) -> list[str]:
+        text = self._page_text(result.url)
+        if len(text) < MIN_PAGE_CHARS:
+            text = result.snippet
+        return chunk_text(text, max_chars=self.max_chars, overlap=self.overlap)
 
     def _page_text(self, url: str) -> str:
         """Readable text of a web page, or ``""`` when it cannot be used."""
@@ -283,6 +293,29 @@ class WebMaterialSearch:
         except ValueError as exc:  # MaterialError: download or parsing failed
             logger.warning("Skipping search result %s: %s", url, exc)
             return ""
+
+
+def material_id(source: str) -> str:
+    """Stable id of a web material, derived from its ``source`` (URL, ``#i`` per chunk).
+
+    The Reviewer records a rejection under the material id and the Researcher
+    skips rejected ids (Report B, BADACZ: a rejected material is never sent
+    again), so the same page must get the same id in every search and session.
+    """
+    return "web-" + hashlib.sha256(source.encode("utf-8")).hexdigest()[:16]
+
+
+def _material(result: SearchResult, chunks: list[str], index: int) -> Material:
+    """Chunk ``index`` of a result page as an external material."""
+    single = len(chunks) == 1
+    source = result.url if single else f"{result.url}#{index + 1}"
+    return Material(
+        id=material_id(source),
+        title=result.title if single else f"{result.title} (część {index + 1})",
+        content=chunks[index],
+        source=source,
+        source_type=SourceType.EXTERNAL,
+    )
 
 
 # ---------------------------------------------------------------------------

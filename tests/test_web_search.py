@@ -9,9 +9,13 @@ import json
 
 import httpx
 import pytest
+from conftest import SUBJECT, FakeLLM
 
+from agentic_tutor.acl import GaiaProtocol
+from agentic_tutor.agents.researcher import ResearcherAgent
+from agentic_tutor.agents.reviewer import ReviewerAgent
 from agentic_tutor.config import Settings
-from agentic_tutor.ontology import SourceType
+from agentic_tutor.ontology import SourceType, SupplementRequest
 from agentic_tutor.tools.search import StaticCatalogSearch
 from agentic_tutor.tools.web_search import (
     TAVILY_SEARCH_URL,
@@ -22,6 +26,7 @@ from agentic_tutor.tools.web_search import (
     WebMaterialSearch,
     make_material_search,
     make_web_search,
+    material_id,
 )
 
 PAGE = "<html><body><p>Residuum to współczynnik a_-1.</p><p>{}</p></body></html>".format
@@ -257,6 +262,56 @@ def test_web_material_search_limits_the_chunks_of_one_page():
     assert [m.source for m in materials] == [f"https://example.org/wyklad#{i}" for i in (1, 2, 3)]
     assert [m.title for m in materials] == [f"Residua — wykład (część {i})" for i in (1, 2, 3)]
     assert all(0 < len(m.content) <= 200 for m in materials)
+
+
+def test_web_material_search_spreads_the_materials_over_the_pages():
+    long_page = "<p>" + " ".join(f"Zdanie {i}." for i in range(400)) + "</p>"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.tavily.com":
+            return httpx.Response(200, json=TAVILY_RESPONSE)
+        body = long_page if request.url.path == "/wyklad" else PAGE(LONG_BODY)
+        return httpx.Response(200, text=body, headers={"content-type": "text/html"})
+
+    adapter = _adapter(handler)
+    adapter.max_chars = 500  # the long page has many chunks, the others one each
+    materials = adapter.search("s", "residua", limit=5)
+    assert [m.source for m in materials] == [
+        "https://example.org/wyklad#1",
+        "https://example.org/bieguny",
+        "https://example.org/never-fetched",
+        "https://example.org/wyklad#2",
+        "https://example.org/wyklad#3",
+    ]
+
+
+def test_web_materials_get_ids_derived_from_their_source():
+    first = _adapter(_routing_handler).search("s", "residua", limit=5)
+    again = _adapter(_routing_handler).search("s", "residua", limit=5)
+    assert [m.id for m in first] == [m.id for m in again]
+    assert [m.id for m in first] == [material_id(m.source) for m in first]
+    assert len({m.id for m in first}) == len(first)
+
+
+def test_a_rejected_web_page_is_not_sent_again_in_a_later_cycle(kb):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.tavily.com":
+            return httpx.Response(200, json={"results": TAVILY_RESPONSE["results"][:1]})
+        page = PAGE("NIE-NA-TEMAT " + LONG_BODY)  # the fake Reviewer rejects this as off-topic
+        return httpx.Response(200, text=page, headers={"content-type": "text/html"})
+
+    llm = FakeLLM()
+    researcher = ResearcherAgent("s1", llm, _adapter(handler), kb, ReviewerAgent(SUBJECT, llm, kb))
+    request = SupplementRequest(subject=SUBJECT, goal="residua", topic="residua")
+    sent = []
+    for _ in range(2):  # two requests of a session, or two sessions: the same search result
+        _, exchanged = researcher.run_cycle(request)
+        sent.append([
+            m.content["material"]["source"]
+            for m in exchanged
+            if m.gaia_protocol is GaiaProtocol.PRZEKAZANIE_MATERIALOW
+        ])
+    assert sent == [["https://example.org/wyklad"], []]  # skipped: rejected in the register
 
 
 def test_search_failure_is_reported_as_no_materials():
