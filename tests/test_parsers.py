@@ -5,6 +5,7 @@ No network: URLs are served by an ``httpx.MockTransport``.
 
 from __future__ import annotations
 
+import io
 import sys
 from pathlib import Path
 
@@ -112,6 +113,28 @@ def test_pptx_text_is_grouped_per_slide_with_notes():
         "Rząd | Przykład",
         "1 | 1/(z − z0)",
         "Tekst w grupie",
+    ]
+
+
+def test_pptx_slide_without_a_title_placeholder_is_read():
+    pptx = pytest.importorskip("pptx")
+    from pptx.util import Inches
+
+    deck = pptx.Presentation()
+    first = deck.slides.add_slide(deck.slide_layouts[1])
+    first.shapes.title.text = "Twierdzenie o residuach"
+    first.placeholders[1].text = "Całka = 2πi · suma residuów"
+    blank = deck.slides.add_slide(deck.slide_layouts[6])  # "Blank": no title placeholder
+    blank.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(1)).text_frame.text = (
+        "Przykład: Res(1/z, 0) = 1"
+    )
+    buffer = io.BytesIO()
+    deck.save(buffer)
+
+    text = parsers.pptx_to_text(buffer.getvalue())
+    assert text.split("\n\n") == [
+        "Slajd 1: Twierdzenie o residuach\nCałka = 2πi · suma residuów",
+        "Slajd 2\nPrzykład: Res(1/z, 0) = 1",
     ]
 
 

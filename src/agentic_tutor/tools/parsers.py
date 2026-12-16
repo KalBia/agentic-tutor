@@ -173,14 +173,15 @@ def pptx_to_text(data: bytes) -> str:
         slides = Presentation(io.BytesIO(data)).slides
         sections = []
         for number, slide in enumerate(slides, start=1):
-            title_shape = slide.shapes.title
+            title_shape = slide.shapes.title  # None on e.g. the "Blank" layout
             title = title_shape.text.strip() if title_shape is not None else ""
+            title_id = title_shape.shape_id if title_shape is not None else None
             heading = f"Slajd {number}: {title}" if title else f"Slajd {number}"
             parts = [heading]
             parts += [
                 line
                 for shape in slide.shapes
-                if shape.shape_id != title_shape.shape_id  # title is already in the heading
+                if shape.shape_id != title_id  # the title is already in the heading
                 for line in _shape_lines(shape, MSO_SHAPE_TYPE)
             ]
             notes = _notes(slide)
