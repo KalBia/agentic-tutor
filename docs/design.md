@@ -37,8 +37,8 @@ the code base, and lists the implementation decisions the report leaves open.
 * Every message is appended to `state["transcript"]`; `agentic-tutor run --trace` prints it.
   Tests assert the ordering against the choreography (Fig. 11).
 * The prototype's message log was checked message by message against chapters 5 and 11 of
-  the report: [`prototype-verification.md`](prototype-verification.md) lists the two
-  deviations (the conversation-id of ProśbaOMateriały, the missing `agree` before Werdykt).
+  the report: [`prototype-verification.md`](prototype-verification.md) lists the open
+  points (one deviation, decision 8 below).
 
 ## Actor runtime and infrastructure → `orchestrator/`, `kb/`, `tools/`, `api/`, `web/`
 
@@ -104,6 +104,11 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    the runtime is Week 2 work.
 7. **Persistence of the session itself** uses an in-memory checkpointer; the
    Supervisor-restart requirement (§9.1) needs a persistent saver (`langgraph-checkpoint-sqlite`).
+8. **ProśbaOMateriały runs in the conversation of the ZlecenieUzupełnieniaBazy order.** The
+   Researcher asks the student for the goal and materials with the order's
+   `conversation-id` instead of opening its own conversation, which ties the request to the
+   order but makes one conversation-id cover two protocols and three agents. It is the one
+   deviation of the prototype's log from Report B (chapter 11.2); to confirm with the team.
 
 ## TODO
 
