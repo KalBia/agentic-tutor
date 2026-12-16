@@ -98,6 +98,7 @@ def test_html_meta_charset_is_used_when_the_server_sends_none():
 
 
 def test_pptx_text_is_grouped_per_slide_with_notes():
+    pytest.importorskip("pptx", reason="uv sync --extra docs")
     text = parse_document(FIXTURES / "deck.pptx")
     slide1, slide2 = text.split("\n\n")
     assert slide1.splitlines() == [
@@ -129,6 +130,7 @@ def test_damaged_pptx_is_a_material_error():
 
 
 def test_pdf_text_is_extracted():
+    pytest.importorskip("pypdf", reason="uv sync --extra docs")
     text = parsers.parse_file("wyklad.pdf", _pdf("Residua i bieguny", "Druga linia"))
     assert "Residua i bieguny" in text and "Druga linia" in text
 
@@ -244,6 +246,7 @@ def test_loader_accepts_urls(tmp_path):
 
 
 def test_loader_directory_now_includes_pptx_and_html(tmp_path):
+    pytest.importorskip("pptx", reason="uv sync --extra docs")
     (tmp_path / "deck.pptx").write_bytes((FIXTURES / "deck.pptx").read_bytes())
     (tmp_path / "page.html").write_bytes(HTML)
     materials = load_course_materials([tmp_path])

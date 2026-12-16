@@ -56,6 +56,16 @@ class Settings:
     chunk_max_chars: int = 1500
     chunk_overlap: int = 0  # characters repeated at the start of consecutive chunks
 
+    # Embeddings (semantic search over the BWB). Without EMBEDDINGS_MODEL the
+    # deterministic offline HashingEmbedder is used; base URL and API key fall
+    # back to the OpenAI-compatible endpoint above when left unset.
+    embeddings_model: str | None = None
+    embeddings_base_url: str | None = None
+    embeddings_api_key: str | None = None
+    embeddings_batch_size: int = 32  # texts per request
+    embeddings_timeout: int = 60  # seconds, per request
+    embeddings_dim: int = 256  # vector size of the HashingEmbedder fallback
+
     def __post_init__(self) -> None:
         provider = self.search_provider.strip().lower()
         object.__setattr__(self, "search_provider", provider)
@@ -65,6 +75,8 @@ class Settings:
             )
         if not 0 <= self.chunk_overlap < self.chunk_max_chars:
             raise ValueError("CHUNK_OVERLAP must satisfy 0 <= CHUNK_OVERLAP < CHUNK_MAX_CHARS")
+        if self.embeddings_batch_size <= 0 or self.embeddings_dim <= 0:
+            raise ValueError("EMBEDDINGS_BATCH_SIZE and EMBEDDINGS_DIM must be positive")
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -86,4 +98,10 @@ class Settings:
             search_timeout=_int("SEARCH_TIMEOUT", cls.search_timeout),
             chunk_max_chars=_int("CHUNK_MAX_CHARS", cls.chunk_max_chars),
             chunk_overlap=_int("CHUNK_OVERLAP", cls.chunk_overlap),
+            embeddings_model=os.getenv("EMBEDDINGS_MODEL") or None,
+            embeddings_base_url=os.getenv("EMBEDDINGS_BASE_URL") or None,
+            embeddings_api_key=os.getenv("EMBEDDINGS_API_KEY") or None,
+            embeddings_batch_size=_int("EMBEDDINGS_BATCH_SIZE", cls.embeddings_batch_size),
+            embeddings_timeout=_int("EMBEDDINGS_TIMEOUT", cls.embeddings_timeout),
+            embeddings_dim=_int("EMBEDDINGS_DIM", cls.embeddings_dim),
         )
