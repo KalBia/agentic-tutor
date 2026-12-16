@@ -48,7 +48,7 @@ uv run agentic-tutor-web          # backend: API + WebSocket on http://127.0.0.1
 cd web && npm install && npm run dev   # frontend with hot reload on http://localhost:5173 (proxies /api)
 ```
 
-The page lets you upload course materials (TXT, MD, PDF) and holds an empty tutor session
+The page lets you upload course materials (TXT, MD, PDF, PPTX, HTML) and holds an empty tutor session
 chat — the agents are connected to it in Week 2. `cd web && npm run build` writes `web/dist`,
 which the backend then serves at http://127.0.0.1:8000/. Message protocol: [`web/README.md`](web/README.md).
 

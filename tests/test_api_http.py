@@ -57,8 +57,8 @@ def test_upload_reports_bad_files_next_to_good_ones(client):
     assert [f["status"] for f in files] == ["ok", "error", "error", "error", "error"]
     assert all(f["chunk_count"] == 0 and f["error"] for f in files[1:])
     assert ".png" in files[1]["error"]
-    assert "could not parse" in files[2]["error"]
-    assert "could not parse" in files[3]["error"]  # UTF-8 decoding failure
+    assert "pdf" in files[2]["error"].lower()  # parser-specific message
+    assert "utf-8" in files[3]["error"].lower()  # UTF-8 decoding failure
 
 
 def test_upload_rejects_oversized_file(client, monkeypatch):
