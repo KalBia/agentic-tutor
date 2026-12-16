@@ -172,6 +172,24 @@ async def test_actor_still_busy_after_the_grace_period_is_cancelled():
     await assert_no_leaked_tasks()
 
 
+async def test_stopping_again_does_not_dead_letter_the_same_mail_twice():
+    async with ActorSystem(stop_timeout=0.05) as system:
+        stuck = system.spawn("Tutor-s1", Slow, 3600)
+        for name in ("busy", "held-1", "held-2"):
+            system.router.send(msg("Tutor-s1", content={"id": name}))
+        await wait_until(lambda: stuck.started)
+        await system.stop()
+        await system.stop()
+    # ... and __aexit__ stops a third time.
+
+    assert [(letter.reason, letter.message.content["id"]) for letter in system.dead_letters] == [
+        (DeadLetterReason.ACTOR_CANCELLED, "busy"),
+        (DeadLetterReason.ACTOR_STOPPED, "held-1"),
+        (DeadLetterReason.ACTOR_STOPPED, "held-2"),
+    ]
+    await assert_no_leaked_tasks()
+
+
 async def test_no_task_survives_the_context_manager():
     async with ActorSystem() as system:
         session = system.add_supervisor("session-s1")

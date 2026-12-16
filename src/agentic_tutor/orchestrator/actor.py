@@ -135,12 +135,14 @@ class Actor:
         self._fail_pending()
 
     def unprocessed(self) -> list[ACLMessage]:
-        """Messages this actor received but did not process, oldest first.
+        """Take the messages this actor received but did not process, oldest first.
 
         Called by the supervisor when the actor is stopped or replaced, so the
-        messages are dead-lettered or handed to the next instance.
+        messages are dead-lettered or handed to the next instance. They are
+        removed from the actor, so a second call does not return them again.
         """
-        return list(self._held) + self.mailbox.drain()
+        held, self._held = list(self._held), deque()
+        return held + self.mailbox.drain()
 
     def _fail_pending(self) -> None:
         for future in self._pending.values():
