@@ -190,6 +190,24 @@ async def test_stopping_again_does_not_dead_letter_the_same_mail_twice():
     await assert_no_leaked_tasks()
 
 
+async def test_cancelling_an_actor_task_leaves_no_receive_that_steals_mail():
+    async with ActorSystem(stop_timeout=0.05) as system:
+        stuck = system.spawn("Tutor-s1", Slow, 3600)
+        system.router.send(msg("Tutor-s1", content={"id": "busy"}))
+        await wait_until(lambda: stuck.started)
+        task = next(t for t in asyncio.all_tasks() if t.get_name() == "actor:Tutor-s1")
+        task.cancel()  # from outside the runtime, with the mailbox still open
+        await asyncio.gather(task, return_exceptions=True)
+        system.router.send(msg("Tutor-s1", content={"id": "after"}))
+        await asyncio.sleep(0.01)
+
+    assert [(letter.reason, letter.message.content["id"]) for letter in system.dead_letters] == [
+        (DeadLetterReason.ACTOR_CANCELLED, "busy"),
+        (DeadLetterReason.ACTOR_STOPPED, "after"),  # still in the mailbox, not lost
+    ]
+    await assert_no_leaked_tasks()
+
+
 async def test_no_task_survives_the_context_manager():
     async with ActorSystem() as system:
         session = system.add_supervisor("session-s1")

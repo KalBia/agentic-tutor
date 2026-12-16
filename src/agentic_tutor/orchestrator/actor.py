@@ -295,14 +295,16 @@ class Actor:
         mailbox_open = True
         while not handler.done():
             receiving = asyncio.ensure_future(self.mailbox.receive())
-            done, _ = await asyncio.wait({receiving, handler}, return_when=asyncio.FIRST_COMPLETED)
-            if receiving in done:
-                mailbox_open = self._consume(receiving)
-            else:
-                # The handler finished first; a receive that has not returned
-                # can be cancelled without losing a message.
-                receiving.cancel()
-                await asyncio.gather(receiving, return_exceptions=True)
+            try:
+                await asyncio.wait({receiving, handler}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                # Also when this task is cancelled: a receive left behind would take
+                # the next message from the mailbox and lose it.
+                if not receiving.done():
+                    receiving.cancel()  # it has not returned, so no message is lost
+                    await asyncio.gather(receiving, return_exceptions=True)
+                if receiving.done() and not receiving.cancelled():
+                    mailbox_open = self._consume(receiving)  # a message is held, not lost
             if not mailbox_open and not handler.done():
                 await asyncio.wait({handler})  # nothing more can arrive
         self._handler = None
