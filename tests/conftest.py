@@ -1,13 +1,16 @@
-"""Test doubles: a deterministic LLM and a scripted student."""
+"""Test doubles: a deterministic LLM and a scripted student; fresh PostgreSQL databases."""
 
 from __future__ import annotations
 
+import os
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
+import psycopg
 import pytest
 from langgraph.types import Command
+from psycopg.conninfo import make_conninfo
 
 from agentic_tutor.agents.diagnostician import AnswerAnalysis, GapItem, GapList, InterviewPlan
 from agentic_tutor.agents.researcher import RevisedMaterial
@@ -24,6 +27,37 @@ from agentic_tutor.runtime import build_session_agents
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
 
 SUBJECT = "Analiza zespolona"
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL (tests marked ``pg``)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def db_url() -> str:
+    """Server under test. Its own database is only used to create and drop others."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    return url
+
+
+@pytest.fixture
+def fresh_db_url(db_url: str) -> Iterator[str]:
+    """Connection string of a new, empty database, dropped after the test.
+
+    BWB rows and verdicts can never be deleted (by design), so no test writes to
+    the database of ``TEST_DATABASE_URL`` itself, nor depends on its state.
+    """
+    database = "test_" + uuid.uuid4().hex[:12]
+    with psycopg.connect(db_url, autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{database}"')
+    try:
+        yield make_conninfo(db_url, dbname=database)
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
 def _default_review(user: str) -> ReviewAssessment:
