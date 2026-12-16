@@ -42,8 +42,20 @@ model is known::
 
     python -m agentic_tutor.kb.migrate up --dims 1536   # or set $EMBEDDING_DIMS
 
+Using the repository
+--------------------
+
+Use the modules directly (the package re-exports nothing, so that
+``python -m agentic_tutor.kb.migrate`` does not import the whole package)::
+
+    from agentic_tutor.kb.repository import PgKnowledgeBase, PgKnowledgeBaseWriter
+
+    kb = PgKnowledgeBase.connect()          # $DATABASE_URL
+    writer = PgKnowledgeBaseWriter(kb)      # give it to the Reviewer only
+
 Tests that need a database are marked ``pg`` and run only when
-``TEST_DATABASE_URL`` is set::
+``TEST_DATABASE_URL`` is set. Each test creates and drops its own database, so
+the role needs ``CREATEDB`` and the database of the URL itself is never written::
 
     TEST_DATABASE_URL=postgresql://tutor:tutor@localhost:5433/tutor uv run pytest -m pg
 """
