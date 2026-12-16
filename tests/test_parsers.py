@@ -202,6 +202,13 @@ def test_non_utf8_text_file_is_a_material_error(tmp_path):
         parse_document(tmp_path / "bad.md")
 
 
+def test_unknown_charset_label_falls_back_to_utf8():
+    with pytest.raises(MaterialError, match="UTF-8"):  # strict for text files
+        parsers.parse_file("notes.txt", "café".encode("latin-1"), content_type="text/plain; charset=x-bogus")
+    html = parsers.parse_file("page.html", "<p>Zażółć</p>".encode(), content_type="text/html; charset=x-bogus")
+    assert html == "Zażółć"  # lenient for web pages
+
+
 # --- URLs -------------------------------------------------------------------
 
 

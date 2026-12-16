@@ -16,6 +16,7 @@ is missing the loader raises :class:`MaterialError` saying so.
 
 from __future__ import annotations
 
+import codecs
 import io
 import re
 from html.parser import HTMLParser
@@ -238,17 +239,17 @@ def _sniff_charset(data: bytes) -> str | None:
 
 
 def _decode(data: bytes, charset: str | None, *, strict: bool) -> str:
-    encoding = charset or "utf-8"
-    if encoding.lower() in {"utf-8", "utf8"}:
+    try:
+        encoding = codecs.lookup(charset or "utf-8").name
+    except LookupError:
+        encoding = "utf-8"  # an unknown charset label: read it as UTF-8
+    if encoding == "utf-8":
         encoding = "utf-8-sig"  # drops a byte-order mark if present
     try:
         return data.decode(encoding, errors="strict" if strict else "replace")
-    except LookupError:
-        return data.decode("utf-8-sig", errors="replace" if not strict else "strict")
     except UnicodeDecodeError as exc:
-        raise MaterialError(
-            f"Plik nie jest zapisany w {charset or 'UTF-8'} — zapisz go jako UTF-8 ({exc})"
-        ) from exc
+        name = "UTF-8" if encoding.startswith("utf-8") else encoding
+        raise MaterialError(f"Plik nie jest zapisany w {name} — zapisz go jako UTF-8 ({exc})") from exc
 
 
 def _error_detail(exc: httpx.HTTPError) -> str:

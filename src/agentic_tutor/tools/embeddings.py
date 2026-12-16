@@ -36,7 +36,12 @@ class Embedder(Protocol):
     dimension: int | None
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """One vector per text, in the same order."""
+        """One vector per text, in the same order.
+
+        A text without any word may give the zero vector, which has no
+        direction: skip it rather than store or search with it (the pgvector
+        repository refuses it).
+        """
         ...
 
 
@@ -181,7 +186,7 @@ def make_embedder(settings: Settings) -> Embedder:
     """The endpoint embedder when ``EMBEDDINGS_MODEL`` is configured, else the
     deterministic :class:`HashingEmbedder`."""
     if not settings.embeddings_model:
-        return HashingEmbedder(settings.embeddings_dim)
+        return HashingEmbedder(settings.embeddings_hashing_dim)
     return OpenAICompatibleEmbedder(
         # Unset embeddings-specific values fall back to the chat endpoint's.
         base_url=settings.embeddings_base_url or settings.base_url,

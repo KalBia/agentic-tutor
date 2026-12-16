@@ -182,7 +182,7 @@ def test_non_positive_dimension_is_rejected():
 
 
 def test_factory_uses_the_hashing_fallback_without_a_model():
-    embedder = make_embedder(Settings(embeddings_dim=32))
+    embedder = make_embedder(Settings(embeddings_hashing_dim=32))
     assert isinstance(embedder, HashingEmbedder) and embedder.dimension == 32
 
 
@@ -213,11 +213,11 @@ def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("EMBEDDINGS_BASE_URL", "http://other:8080/v1")
     monkeypatch.setenv("EMBEDDINGS_API_KEY", "k")
     monkeypatch.setenv("EMBEDDINGS_BATCH_SIZE", "4")
-    monkeypatch.setenv("EMBEDDINGS_DIM", "64")
+    monkeypatch.setenv("EMBEDDINGS_HASHING_DIM", "64")
     settings = Settings.from_env()
     assert settings.embeddings_model == "nomic-embed"
     assert settings.embeddings_base_url == "http://other:8080/v1"
-    assert (settings.embeddings_batch_size, settings.embeddings_dim) == (4, 64)
+    assert (settings.embeddings_batch_size, settings.embeddings_hashing_dim) == (4, 64)
 
 
 def test_invalid_embedding_settings_are_rejected(monkeypatch):
