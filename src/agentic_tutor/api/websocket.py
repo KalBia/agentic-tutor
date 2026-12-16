@@ -77,9 +77,6 @@ class SessionConnection:
         return Ack(payload=AckPayload(seq=self.received, echo=message.payload.text))
 
 
-CLIENT_MESSAGE_TYPES = frozenset({"start_session", "message", "ping"})
-
-
 def _error(reason: ErrorReason, detail: str) -> Error:
     return Error(payload=ErrorPayload(reason=reason, detail=detail))
 

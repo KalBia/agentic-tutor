@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -19,18 +19,12 @@ DEFAULT_STATIC_DIR = Path(__file__).resolve().parents[3] / "web" / "dist"
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # per file; read per request (tests monkeypatch it)
 MAX_UPLOAD_FILES = 20  # per request
+MULTIPART_OVERHEAD = 1024 * 1024  # headers and boundaries allowed on top of the files
 _COPY_CHUNK = 1024 * 1024
 
-
-try:  # pypdf is optional (uv sync --extra docs); its errors are not ValueErrors
-    from pypdf.errors import PyPdfError
-except ImportError:  # pragma: no cover - depends on the installed extras
-    class PyPdfError(Exception):
-        pass
-
-# What load_course_materials raises for an unreadable file: MaterialError and UnicodeDecodeError
-# are ValueErrors, reading the file may raise OSError, a broken PDF raises PyPdfError.
-PARSE_ERRORS = (ValueError, OSError, PyPdfError)
+# What load_course_materials raises for an unreadable file: the parsers wrap library errors
+# (pypdf, python-pptx) and decoding errors in MaterialError, a ValueError; reading may raise OSError.
+PARSE_ERRORS = (ValueError, OSError)
 
 
 class FileReport(BaseModel):
@@ -51,12 +45,29 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="AASD Tutor", version="0.1.0")
     app.include_router(websocket_router, prefix="/api/ws")
 
+    @app.middleware("http")
+    async def limit_upload_size(request: Request, call_next):
+        """413 before the body is read: Starlette would otherwise receive and spool the whole
+        upload before the endpoint can check a file's size. (A request without a
+        Content-Length is still bounded per file by the endpoint.)"""
+        if request.url.path == "/api/materials":
+            length = request.headers.get("content-length", "")
+            limit = MAX_UPLOAD_FILES * MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD
+            if length.isdigit() and int(length) > limit:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": f"request too large: {length} bytes (max {limit})"},
+                )
+        return await call_next(request)
+
     @app.get("/api/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    # A plain ``def``: FastAPI runs it in its thread pool, so parsing a large file does
+    # not block the event loop (other requests, the WebSocket sessions).
     @app.post("/api/materials", response_model=UploadReport)
-    async def upload_materials(files: Annotated[list[UploadFile], File()]) -> UploadReport | JSONResponse:
+    def upload_materials(files: Annotated[list[UploadFile], File()]) -> UploadReport | JSONResponse:
         if len(files) > MAX_UPLOAD_FILES:
             return JSONResponse(
                 status_code=400,
@@ -93,7 +104,7 @@ def _save_and_parse(directory: Path, index: int, upload: UploadFile) -> FileRepo
             return FileReport(
                 name=name,
                 status="error",
-                error=f"file too large: {size} bytes (max {MAX_UPLOAD_BYTES})",
+                error=f"file too large: more than {MAX_UPLOAD_BYTES} bytes",
             )
         materials = load_course_materials([target])
     except MaterialError as exc:  # reported per file, the other files are unaffected
@@ -106,7 +117,8 @@ def _save_and_parse(directory: Path, index: int, upload: UploadFile) -> FileRepo
 
 
 def _copy_limited(source, target: Path) -> int:
-    """Streams ``source`` to ``target``; stops after the size limit and returns the true size."""
+    """Streams ``source`` to ``target`` and returns the bytes read; past the size limit it
+    stops reading, so the result then only says "more than the limit"."""
     size = 0
     with target.open("wb") as out:
         while chunk := source.read(_COPY_CHUNK):

@@ -1,7 +1,10 @@
 """HTTP part of the web API: health, materials upload, static files."""
 
+import asyncio
+import threading
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -61,6 +64,43 @@ def test_upload_reports_bad_files_next_to_good_ones(client):
     assert "utf-8" in files[3]["error"].lower()  # UTF-8 decoding failure
 
 
+@pytest.mark.asyncio
+async def test_parsing_an_upload_does_not_block_other_requests(monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def slow_parser(paths):  # stands in for a large PDF / PPTX
+        started.set()
+        assert release.wait(2), "the test did not release the parser"
+        return [object()]
+
+    monkeypatch.setattr(app_module, "load_course_materials", slow_parser)
+    transport = httpx.ASGITransport(app=create_app(static_dir=Path("does-not-exist")))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        upload = asyncio.create_task(
+            http.post("/api/materials", files=[("files", ("slajdy.md", b"x", "text/markdown"))])
+        )
+        assert await asyncio.to_thread(started.wait, 2)
+        # The parser is still running; on a blocked event loop this would wait for it.
+        health = await asyncio.wait_for(http.get("/api/health"), timeout=1)
+        assert health.status_code == 200
+        release.set()
+        response = await upload
+    assert response.json()["files"][0]["status"] == "ok"
+
+
+def test_too_large_request_is_refused_before_it_is_parsed(client, monkeypatch):
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_FILES", 1)
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 1000)
+    monkeypatch.setattr(app_module, "MULTIPART_OVERHEAD", 1000)
+    monkeypatch.setattr(app_module, "load_course_materials", lambda paths: pytest.fail("parsed"))
+    response = client.post(
+        "/api/materials",
+        files=[("files", ("duzy.md", b"x" * 5000, "text/markdown"))],
+    )
+    assert response.status_code == 413
+    assert "request too large" in response.json()["detail"]
+
+
 def test_upload_rejects_oversized_file(client, monkeypatch):
     monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 64)
     response = client.post(
@@ -71,7 +111,7 @@ def test_upload_rejects_oversized_file(client, monkeypatch):
     (report,) = response.json()["files"]
     assert report["status"] == "error"
     assert report["chunk_count"] == 0
-    assert "too large" in report["error"]
+    assert report["error"] == "file too large: more than 64 bytes"
 
 
 def test_upload_rejects_too_many_files(client, monkeypatch):
