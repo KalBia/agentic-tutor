@@ -269,6 +269,20 @@ async def test_broadcast_reaches_every_registered_agent():
         ]
 
 
+async def test_broadcast_skips_excluded_agents():
+    async with ActorSystem() as system:
+        for name in ("AgentStudenta-s1", "Nadzorca-s1", "Tutor-s1", "Reviewer-Analiza_zespolona"):
+            system.spawn(name, Echo)
+
+        sent = system.broadcast(
+            lambda name: msg(name, sender="Nadzorca-s1", gaia_protocol=G.ZAMKNIECIE_SESJI),
+            exclude={"Nadzorca-s1", "Reviewer-Analiza_zespolona"},  # sender; shared by sessions
+        )
+
+        assert sent == ["AgentStudenta-s1", "Tutor-s1"]
+        assert [record.message.receiver for record in system.message_log] == sent
+
+
 async def test_broadcast_builds_a_different_message_per_agent():
     async with ActorSystem() as system:
         system.spawn("Tutor-s1", Echo)

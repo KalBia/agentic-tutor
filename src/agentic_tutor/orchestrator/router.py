@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -211,14 +211,20 @@ class MessageRouter:
         self._notify(record)
         return reason is None
 
-    def broadcast(self, msg_factory: Callable[[str], ACLMessage]) -> list[str]:
-        """Send one message to every registered agent.
+    def broadcast(
+        self, msg_factory: Callable[[str], ACLMessage], *, exclude: Iterable[str] = ()
+    ) -> list[str]:
+        """Send one message to every registered agent not named in ``exclude``.
 
         ``msg_factory(name)`` builds the message for agent ``name`` (so the
         receiver can be set per agent). Returns the names that were sent to,
-        in registration order. Needed for the ZamknięcieSesji broadcast.
+        in registration order. Needed for the ZamknięcieSesji broadcast, which
+        skips the sender and the Reviewer (one per subject, shared by sessions).
         """
-        return [name for name in self.names if self.send(msg_factory(name))]
+        skipped = set(exclude)
+        return [
+            name for name in self.names if name not in skipped and self.send(msg_factory(name))
+        ]
 
     def dead_letter(self, msg: ACLMessage, reason: DeadLetterReason) -> DeadLetter:
         """Record a message its receiver could not process (already logged when routed).

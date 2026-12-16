@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Self, cast
 
@@ -421,13 +421,15 @@ class ActorSystem(ActorSupervisor):
         """Messages that were not processed, with the reason."""
         return self.router.dead_letters
 
-    def broadcast(self, msg_factory: Callable[[str], ACLMessage]) -> list[str]:
-        """Send a message to every registered agent in the system.
+    def broadcast(
+        self, msg_factory: Callable[[str], ACLMessage], *, exclude: Iterable[str] = ()
+    ) -> list[str]:
+        """Send a message to every registered agent in the system except ``exclude``.
 
         ``msg_factory(name)`` builds the message for agent ``name``. Returns
         the names messaged, in registration order.
         """
-        return self.router.broadcast(msg_factory)
+        return self.router.broadcast(msg_factory, exclude=exclude)
 
     async def wait(self) -> ActorFailure | None:
         """Await until the system gives up or is stopped.
