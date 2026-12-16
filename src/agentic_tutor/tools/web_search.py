@@ -1,0 +1,320 @@
+"""Web search for the Researcher (Report B §10.2: "internet search API").
+
+Two layers:
+
+* :class:`WebSearch` — a search engine client returning :class:`SearchResult`
+  records (title, URL, snippet). :class:`TavilySearch` and :class:`BraveSearch`
+  implement it for the two supported providers.
+* :class:`WebMaterialSearch` — adapts a web search to the existing
+  :class:`~agentic_tutor.tools.search.MaterialSearch` protocol: it runs the
+  query, downloads the top result pages, extracts their text and returns them
+  as external :class:`~agentic_tutor.ontology.Material` chunks.
+
+:func:`make_material_search` wires the provider chosen in the settings and
+falls back to the deterministic :class:`StaticCatalogSearch` when no provider
+or API key is configured, so tests and offline work keep functioning.
+
+Provider APIs (checked against their documentation):
+
+* Tavily — ``POST https://api.tavily.com/search`` with a Bearer token; the
+  JSON body carries ``query`` and ``max_results``; results are in
+  ``results[].title / url / content``.
+* Brave Search — ``GET https://api.search.brave.com/res/v1/web/search`` with
+  the ``X-Subscription-Token`` header; ``q`` and ``count`` are query
+  parameters; results are in ``web.results[].title / url / description``.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Protocol, Self
+
+import httpx
+
+from agentic_tutor.config import Settings
+from agentic_tutor.ontology import Material, SourceType
+from agentic_tutor.tools.chunking import DEFAULT_OVERLAP, MAX_CHUNK_CHARS, chunk_text
+from agentic_tutor.tools.parsers import fetch_url, parse_file
+from agentic_tutor.tools.search import MaterialSearch, StaticCatalogSearch
+
+logger = logging.getLogger(__name__)
+
+TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+
+#: Both providers return at most 20 results per request.
+MAX_RESULTS_PER_REQUEST = 20
+
+#: A page whose extracted text is shorter than this is replaced by the search
+#: snippet (paywalls, JS-only pages, cookie walls).
+MIN_PAGE_CHARS = 200
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    title: str
+    url: str
+    snippet: str
+
+
+class SearchError(RuntimeError):
+    """The search provider could not be reached or rejected the request."""
+
+
+class WebSearch(Protocol):
+    def search(self, query: str, *, limit: int = 5) -> list[SearchResult]: ...
+
+
+# ---------------------------------------------------------------------------
+# Providers
+# ---------------------------------------------------------------------------
+
+
+class _HttpSearch:
+    _name = "search"
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        client: httpx.Client | None = None,
+        timeout: float = 20.0,
+    ):
+        if not api_key:
+            raise ValueError(f"{self._name}: an API key is required")
+        self._api_key = api_key
+        # A client given by the caller stays theirs (tests inject a MockTransport).
+        self._own_client = None if client else httpx.Client(timeout=timeout)
+        self._client = client or self._own_client
+
+    def close(self) -> None:
+        if self._own_client is not None:
+            self._own_client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+    def _request_json(self, method: str, url: str, **kwargs) -> dict:
+        try:
+            response = self._client.request(method, url, **kwargs)
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text.strip().replace("\n", " ")[:200]
+            raise SearchError(
+                f"{self._name}: HTTP {exc.response.status_code} for {url}"
+                + (f" — {detail}" if detail else "")
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise SearchError(f"{self._name}: request to {url} failed — {exc}") from exc
+        except ValueError as exc:  # not JSON
+            raise SearchError(f"{self._name}: unreadable response from {url}") from exc
+        if not isinstance(payload, dict):
+            raise SearchError(f"{self._name}: unexpected response from {url}")
+        return payload
+
+
+class TavilySearch(_HttpSearch):
+    """Tavily Search REST API (``https://docs.tavily.com/documentation/api-reference/endpoint/search``)."""
+
+    _name = "tavily"
+
+    def search(self, query: str, *, limit: int = 5) -> list[SearchResult]:
+        if limit <= 0:
+            return []
+        payload = self._request_json(
+            "POST",
+            TAVILY_SEARCH_URL,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            json={
+                "query": query,
+                "max_results": min(limit, MAX_RESULTS_PER_REQUEST),
+                "search_depth": "basic",
+                "include_answer": False,
+                "include_raw_content": False,
+            },
+        )
+        return _results(payload.get("results"), snippet_key="content")
+
+
+class BraveSearch(_HttpSearch):
+    """Brave Search API, web results only (``https://api-dashboard.search.brave.com/api-reference/web/search/get``)."""
+
+    _name = "brave"
+
+    def search(self, query: str, *, limit: int = 5) -> list[SearchResult]:
+        if limit <= 0:
+            return []
+        payload = self._request_json(
+            "GET",
+            BRAVE_SEARCH_URL,
+            headers={
+                "X-Subscription-Token": self._api_key,
+                "Accept": "application/json",
+            },
+            params={
+                "q": query,
+                "count": min(limit, MAX_RESULTS_PER_REQUEST),
+                "result_filter": "web",
+                "text_decorations": "false",  # plain snippets, no <strong> tags
+            },
+        )
+        web = payload.get("web")
+        return _results(web.get("results") if isinstance(web, dict) else None, snippet_key="description")
+
+
+def _results(items, *, snippet_key: str) -> list[SearchResult]:
+    if not isinstance(items, list):
+        return []
+    results = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url:
+            continue
+        results.append(
+            SearchResult(
+                title=str(item.get("title") or "").strip(),
+                url=url,
+                snippet=_plain(str(item.get(snippet_key) or "")),
+            )
+        )
+    return results
+
+
+#: ``SEARCH_PROVIDER`` value → client class.
+PROVIDERS: dict[str, type[_HttpSearch]] = {"tavily": TavilySearch, "brave": BraveSearch}
+
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _plain(text: str) -> str:
+    return _TAG_RE.sub("", text).strip()
+
+
+# ---------------------------------------------------------------------------
+# MaterialSearch adapter
+# ---------------------------------------------------------------------------
+
+
+class WebMaterialSearch:
+    """`:class:`MaterialSearch` backed by a web search and the pages it finds.
+
+    Each result page is downloaded, converted to text and split into chunks;
+    every chunk becomes one external ``Material`` whose ``source`` is the page
+    URL (``<url>#i`` when a page yields several). A page that cannot be
+    fetched or has too little text contributes its search snippet instead.
+    At most ``limit`` materials are returned, in the engine's ranking order.
+
+    A failing search request is logged and reported as "no results" so a
+    provider outage does not abort the student's session.
+    """
+
+    def __init__(
+        self,
+        web_search: WebSearch,
+        *,
+        client: httpx.Client | None = None,
+        max_chars: int = MAX_CHUNK_CHARS,
+        overlap: int = DEFAULT_OVERLAP,
+        timeout: float = 30.0,
+    ):
+        self.web_search = web_search
+        self._own_client = None if client else httpx.Client(timeout=timeout, follow_redirects=True)
+        self._client = client or self._own_client
+        self.max_chars = max_chars
+        self.overlap = overlap
+
+    def close(self) -> None:
+        if self._own_client is not None:
+            self._own_client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+    def search(self, subject: str, query: str, *, limit: int = 5) -> list[Material]:
+        """``subject`` is accepted for protocol compatibility: web pages are not
+        filtered by subject, the Reviewer checks relevance."""
+        if limit <= 0:
+            return []
+        try:
+            results = self.web_search.search(query, limit=limit)
+        except SearchError as exc:
+            logger.error("Web search failed, continuing without external materials: %s", exc)
+            return []
+
+        materials: list[Material] = []
+        seen: set[str] = set()
+        for result in results:
+            if len(materials) >= limit:
+                break
+            if result.url in seen:
+                continue
+            seen.add(result.url)
+            text = self._page_text(result.url)
+            if len(text) < MIN_PAGE_CHARS:
+                text = result.snippet
+            chunks = chunk_text(text, max_chars=self.max_chars, overlap=self.overlap)
+            for i, chunk in enumerate(chunks[: limit - len(materials)], start=1):
+                materials.append(
+                    Material(
+                        title=result.title if len(chunks) == 1 else f"{result.title} (część {i})",
+                        content=chunk,
+                        source=result.url if len(chunks) == 1 else f"{result.url}#{i}",
+                        source_type=SourceType.EXTERNAL,
+                    )
+                )
+        return materials
+
+    def _page_text(self, url: str) -> str:
+        """Readable text of a web page, or ``""`` when it cannot be used."""
+        try:
+            body, content_type = fetch_url(url, client=self._client)
+            return parse_file(url, body, content_type=content_type).strip()
+        except ValueError as exc:  # MaterialError: download or parsing failed
+            logger.warning("Skipping search result %s: %s", url, exc)
+            return ""
+
+
+# ---------------------------------------------------------------------------
+# Factories
+# ---------------------------------------------------------------------------
+
+
+def make_web_search(settings: Settings) -> WebSearch | None:
+    """The web search named by ``SEARCH_PROVIDER`` when its API key is set,
+    otherwise ``None``."""
+    factory = PROVIDERS.get(settings.search_provider)
+    if factory is None:
+        return None
+    key = {"tavily": settings.tavily_api_key, "brave": settings.brave_api_key}[settings.search_provider]
+    if not key:
+        logger.warning(
+            "SEARCH_PROVIDER=%s but its API key is not set; using the static catalog",
+            settings.search_provider,
+        )
+        return None
+    return factory(key, timeout=settings.search_timeout)
+
+
+def make_material_search(settings: Settings) -> MaterialSearch:
+    """Web search when a provider *and* its key are configured, otherwise
+    :class:`StaticCatalogSearch` (offline, deterministic)."""
+    web_search = make_web_search(settings)
+    if web_search is None:
+        return StaticCatalogSearch()
+    return WebMaterialSearch(
+        web_search,
+        max_chars=settings.chunk_max_chars,
+        overlap=settings.chunk_overlap,
+        timeout=settings.search_timeout,
+    )
