@@ -135,12 +135,18 @@ def fetch_url(url: str, *, client: httpx.Client) -> tuple[bytes, str | None]:
 
 
 def html_to_text(html: str) -> str:
-    """Readable text of an HTML document: paragraphs separated by blank lines."""
+    """Readable text of an HTML document: paragraphs separated by blank lines.
+
+    Page furniture is dropped (``nav``, ``footer``, ``aside``, scripts, styles);
+    when the page marks its content with ``<main>`` or ``<article>``, only that
+    content is kept, so a web page does not start with its menu.
+    """
     parser = _TextExtractor()
     parser.feed(html)
     parser.close()
+    parts = parser.content_parts if "".join(parser.content_parts).strip() else parser.parts
     lines = []
-    for line in "".join(parser.parts).split("\n"):
+    for line in "".join(parts).split("\n"):
         line = re.sub(r"\s+", " ", line.replace("\xa0", " ")).strip()
         if line:
             lines.append(line)
@@ -269,7 +275,11 @@ def _notes(slide) -> str:
     return frame.text.strip() if frame is not None and frame.text else ""
 
 
-_SKIP_TAGS = {"script", "style", "noscript", "template", "svg", "title"}
+_SKIP_TAGS = {
+    "script", "style", "noscript", "template", "svg", "title",
+    "nav", "footer", "aside",  # page furniture: menus, footers, sidebars
+}
+_CONTENT_TAGS = {"main", "article"}  # when present, the page's own content
 
 _BLOCK_TAGS = {
     "address", "article", "aside", "blockquote", "br", "caption", "dd", "details", "div",
@@ -282,26 +292,37 @@ _BLOCK_TAGS = {
 class _TextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
+        self.parts: list[str] = []  # text of the whole document
+        self.content_parts: list[str] = []  # text inside <main> / <article>
         self._skipped = 0
+        self._content = 0
+
+    def _emit(self, text: str) -> None:
+        self.parts.append(text)
+        if self._content:
+            self.content_parts.append(text)
 
     def handle_starttag(self, tag, attrs):
         if tag in _SKIP_TAGS:
             self._skipped += 1
         elif tag in _BLOCK_TAGS:
-            self.parts.append("\n")
+            self._emit("\n")
+        if tag in _CONTENT_TAGS:
+            self._content += 1
 
     def handle_startendtag(self, tag, attrs):
         if tag not in _SKIP_TAGS and tag in _BLOCK_TAGS:
-            self.parts.append("\n")
+            self._emit("\n")
 
     def handle_endtag(self, tag):
+        if tag in _CONTENT_TAGS:
+            self._content = max(self._content - 1, 0)
         if tag in _SKIP_TAGS:
             self._skipped = max(self._skipped - 1, 0)
         elif tag in _BLOCK_TAGS:
-            self.parts.append("\n")
+            self._emit("\n")
 
     def handle_data(self, data):
         if not self._skipped:
             # Newlines inside the source are soft wraps, not paragraph breaks.
-            self.parts.append(re.sub(r"[\r\n]+", " ", data))
+            self._emit(re.sub(r"[\r\n]+", " ", data))

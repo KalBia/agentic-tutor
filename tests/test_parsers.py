@@ -83,6 +83,20 @@ def test_html_to_text_strips_scripts_styles_and_tags():
     ]
 
 
+def test_html_page_furniture_is_dropped_and_main_content_preferred():
+    page = (
+        "<body><header><a>Logo</a><nav><a>Strona główna</a> | <a>Kontakt</a></nav></header>"
+        "<aside>Polecane artykuły</aside>"
+        "<main><h1>Residua</h1><p>Residuum to współczynnik a<sub>-1</sub>.</p></main>"
+        "<footer>© Uczelnia</footer></body>"
+    )
+    assert html_to_text(page).split("\n\n") == ["Residua", "Residuum to współczynnik a-1."]
+
+    # Without <main> / <article>: the whole body, minus nav, aside and footer.
+    plain = "<body><nav>Menu</nav><h1>Residua</h1><p>Treść.</p><footer>Stopka</footer></body>"
+    assert html_to_text(plain).split("\n\n") == ["Residua", "Treść."]
+
+
 def test_html_file_is_parsed(tmp_path):
     (tmp_path / "page.html").write_bytes(HTML)
     assert "Twierdzenie o residuach" in parse_document(tmp_path / "page.html")
