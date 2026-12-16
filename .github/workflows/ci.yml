@@ -13,8 +13,7 @@ concurrency:
 permissions:
   contents: read
 
-# One job per concern. Later changes add sibling jobs here (e.g. Postgres, web build).
-# Both Python jobs share the same steps so that they share one uv cache key.
+# One job per concern; the three Python jobs share one uv cache key.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -38,3 +37,49 @@ jobs:
           enable-cache: true
       - run: uv sync --extra docs
       - run: uv run pytest
+
+  # Database tests against the same image as docker-compose.yml.
+  pg-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg19
+        env:
+          POSTGRES_USER: tutor
+          POSTGRES_PASSWORD: tutor
+          POSTGRES_DB: agentic_tutor
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tutor -d agentic_tutor"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://tutor:tutor@localhost:5432/agentic_tutor
+      TEST_DATABASE_URL: postgresql://tutor:tutor@localhost:5432/agentic_tutor
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --extra docs
+      # Smoke test of the migration CLI; the pg tests create their own databases.
+      - run: uv run python -m agentic_tutor.kb.migrate up
+      - run: uv run pytest -m pg
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
