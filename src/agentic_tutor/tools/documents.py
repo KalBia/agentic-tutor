@@ -1,22 +1,30 @@
-"""Document parser: student files → course materials (Report B §10.2).
+"""Document loader: student files → course materials (Report B §10.2).
 
-Supports ``.txt`` / ``.md`` out of the box and ``.pdf`` when the optional
-``pypdf`` dependency is installed (``uv sync --extra docs``). PPTX / HTML are
-left as TODOs.
+Parsing lives in :mod:`agentic_tutor.tools.parsers` (TXT / MD / PDF / PPTX /
+HTML, local files or ``http(s)://`` URLs) and splitting in
+:mod:`agentic_tutor.tools.chunking`; this module only turns the text of each
+document into :class:`~agentic_tutor.ontology.Material` chunks.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import httpx
 
 from agentic_tutor.ontology import Material, SourceType, new_id
+from agentic_tutor.tools.chunking import DEFAULT_OVERLAP, MAX_CHUNK_CHARS, chunk_text
+from agentic_tutor.tools.parsers import SUPPORTED_SUFFIXES, MaterialError, is_url, parse_document
 
-MAX_CHUNK_CHARS = 1500
-SUPPORTED_SUFFIXES = {".txt", ".md", ".pdf"}
-
-
-class MaterialError(ValueError):
-    """A path the student gave cannot be loaded as course material."""
+__all__ = [
+    "DEFAULT_OVERLAP",
+    "MAX_CHUNK_CHARS",
+    "SUPPORTED_SUFFIXES",
+    "MaterialError",
+    "expand_paths",
+    "load_course_materials",
+]
 
 
 def expand_paths(paths: list[Path]) -> list[Path]:
@@ -35,51 +43,57 @@ def expand_paths(paths: list[Path]) -> list[Path]:
     return files
 
 
-def load_course_materials(paths: list[Path]) -> list[Material]:
+def load_course_materials(
+    paths: list[Path | str],
+    *,
+    client: httpx.Client | None = None,
+    max_chars: int = MAX_CHUNK_CHARS,
+    overlap: int = DEFAULT_OVERLAP,
+) -> list[Material]:
+    """Course materials from local files, directories and ``http(s)://`` URLs.
+
+    ``client`` is the HTTP client used for the URLs (kept open by the caller;
+    a fresh one is created per call otherwise). Each document is split into
+    chunks of at most ``max_chars`` characters; the source of the *i*-th chunk
+    is ``<file name>#i`` for local files and ``<url>#i`` for URLs.
+    """
     materials: list[Material] = []
-    for path in expand_paths(paths):
-        text = _read(path)
-        for i, chunk in enumerate(_chunks(text), start=1):
-            materials.append(
-                Material(
-                    id=new_id("kurs"),
-                    title=f"{path.name} (część {i})",
-                    content=chunk,
-                    source=f"{path.name}#{i}",
-                    source_type=SourceType.COURSE,
-                )
-            )
+    for item in paths:
+        sources: list[Path | str] = [item] if is_url(item) else expand_paths([Path(item)])
+        for source in sources:
+            text = parse_document(source, client=client)
+            materials += _materials(text, _document_name(source), _source_base(source), max_chars, overlap)
     return materials
 
 
-def _read(path: Path) -> str:
-    suffix = path.suffix.lower()
-    if suffix in {".txt", ".md"}:
-        return path.read_text(encoding="utf-8")
-    if suffix == ".pdf":
-        try:
-            from pypdf import PdfReader
-        except ImportError as exc:
-            raise MaterialError("Obsługa PDF wymaga: uv sync --extra docs") from exc
-        return "\n\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
-    raise MaterialError(
-        f"{path}: nieobsługiwany format „{path.suffix or '(brak rozszerzenia)'}” "
-        f"— obsługiwane: {sorted(SUPPORTED_SUFFIXES)} (TODO: PPTX, HTML)"
-    )
+def _document_name(source: Path | str) -> str:
+    if not is_url(source):
+        return Path(source).name
+    url = urlsplit(source)
+    return unquote(url.path.rsplit("/", 1)[-1]) or url.netloc
 
 
-def _chunks(text: str) -> list[str]:
-    """Greedy paragraph packing into chunks of at most MAX_CHUNK_CHARS."""
-    chunks: list[str] = []
-    current = ""
-    for para in (p.strip() for p in text.split("\n\n")):
-        if not para:
-            continue
-        if current and len(current) + len(para) + 2 > MAX_CHUNK_CHARS:
-            chunks.append(current)
-            current = para
-        else:
-            current = f"{current}\n\n{para}" if current else para
-    if current:
-        chunks.append(current)
-    return chunks
+def _source_base(source: Path | str) -> str:
+    """What identifies the document in ``Material.source``: the file name or the URL."""
+    return source if is_url(source) else Path(source).name
+
+
+def _materials(
+    text: str,
+    name: str,
+    base: str,
+    max_chars: int,
+    overlap: int,
+) -> list[Material]:
+    materials: list[Material] = []
+    for i, chunk in enumerate(chunk_text(text, max_chars=max_chars, overlap=overlap), start=1):
+        materials.append(
+            Material(
+                id=new_id("kurs"),
+                title=f"{name} (część {i})",
+                content=chunk,
+                source=f"{base}#{i}",
+                source_type=SourceType.COURSE,
+            )
+        )
+    return materials
