@@ -2,7 +2,7 @@
 
 Usage::
 
-    DATABASE_URL=postgresql://tutor:tutor@localhost:5432/tutor \\
+    DATABASE_URL=postgresql://tutor:tutor@localhost:5432/agentic_tutor \\
         python -m agentic_tutor.kb.migrate status   # applied / pending migrations
         python -m agentic_tutor.kb.migrate up       # apply pending migrations
 
@@ -42,7 +42,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import tuple_row
 
-DEFAULT_DATABASE_URL = "postgresql://tutor:tutor@localhost:5432/tutor"
+DEFAULT_DATABASE_URL = "postgresql+psycopg://tutor:tutor@localhost:5432/agentic_tutor"  # = .env.example
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 EMBEDDING_INDEX = "bwb_fragments_embedding_hnsw_idx"
 
@@ -73,8 +73,13 @@ class Status:
 
 
 def database_url() -> str:
-    """``$DATABASE_URL``, or the default when it is unset or empty."""
-    return os.environ.get("DATABASE_URL", "").strip() or DEFAULT_DATABASE_URL
+    """``$DATABASE_URL`` in libpq form, or the default when it is unset or empty.
+
+    ``.env.example`` spells the URL the SQLAlchemy way (``postgresql+psycopg://``);
+    the ``+psycopg`` dialect suffix is dropped, because psycopg connects itself.
+    """
+    url = os.environ.get("DATABASE_URL", "").strip() or DEFAULT_DATABASE_URL
+    return url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 
 def connect(url: str | None = None) -> Connection:

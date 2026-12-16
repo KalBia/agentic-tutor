@@ -32,8 +32,9 @@ Start PostgreSQL with pgvector (see ``docker-compose.yml``), then::
     python -m agentic_tutor.kb.migrate status      # applied / pending
     python -m agentic_tutor.kb.migrate up          # apply pending migrations
 
-The command reads ``DATABASE_URL`` (default
-``postgresql://tutor:tutor@localhost:5432/tutor``). Migrations are plain SQL
+The command reads ``DATABASE_URL``, with the value of ``.env.example``
+(``postgresql+psycopg://tutor:tutor@localhost:5432/agentic_tutor``) as the default; the
+SQLAlchemy-style ``+psycopg`` suffix is accepted and dropped. Migrations are plain SQL
 files in ``migrations/``; the runner (:mod:`agentic_tutor.kb.migrate`) applies
 each one in its own transaction and records it in ``schema_migrations``.
 The ``vector`` extension is installed in the first schema of ``search_path``

@@ -79,6 +79,26 @@ class TestFileOrdering:
         assert first.path.name == f"{first.version:03d}_{first.name}.sql"
 
 
+class TestDefaultDatabase:
+    """Without ``DATABASE_URL`` the runner must connect to the database of ``.env.example``."""
+
+    def test_default_url_is_the_one_of_the_env_template(self, monkeypatch):
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        template = Path(__file__).resolve().parents[1] / ".env.example"
+        (line,) = [l for l in template.read_text().splitlines() if l.startswith("DATABASE_URL=")]
+        assert migrate.DEFAULT_DATABASE_URL == line.removeprefix("DATABASE_URL=")
+        assert migrate.database_url() == "postgresql://tutor:tutor@localhost:5432/agentic_tutor"
+
+    @pytest.mark.parametrize("scheme", ["postgresql://", "postgresql+psycopg://"])
+    def test_env_url_is_returned_in_libpq_form(self, monkeypatch, scheme):
+        monkeypatch.setenv("DATABASE_URL", f"{scheme}u:p@db.example:5432/x")
+        assert migrate.database_url() == "postgresql://u:p@db.example:5432/x"
+
+    def test_blank_env_url_falls_back_to_the_default(self, monkeypatch):
+        monkeypatch.setenv("DATABASE_URL", "  ")
+        assert migrate.database_url() == "postgresql://tutor:tutor@localhost:5432/agentic_tutor"
+
+
 @pg
 class TestRunner:
     def test_migrations_apply_twice_without_error(self, fresh_db_url):
