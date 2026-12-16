@@ -139,6 +139,22 @@ async def test_log_can_be_appended_to_from_several_threads():
     assert len(log) == 2000
 
 
+async def test_sequence_numbers_stay_unique_when_several_threads_log():
+    log = MessageRouter().message_log
+
+    def add_many() -> None:
+        for _ in range(500):
+            log.add(msg("a"), delivered=True)
+
+    threads = [threading.Thread(target=add_many) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert [record.seq for record in log] == list(range(1, 2001))
+
+
 async def test_broadcast_sends_one_message_per_registered_agent():
     router = MessageRouter()
     for name in ("Nadzorca-s1", "Tutor-s1", "Researcher-s1"):

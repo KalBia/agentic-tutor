@@ -78,16 +78,34 @@ class MessageRecord:
 class MessageLog:
     """Ordered, append-only log of routed messages.
 
-    Appending is safe from any thread (a lock guards the sequence counter);
-    inside asyncio nothing awaits during an append, so iteration in a callback
-    never sees a half-written record.
+    The log itself is safe to write from any thread: :meth:`add` assigns the
+    sequence number and appends under one lock. (The router and the mailboxes
+    are not; use them from the event loop's thread.) Inside asyncio nothing
+    awaits during an append, so iteration in a callback never sees a
+    half-written record.
     """
 
     def __init__(self) -> None:
         self._records: list[MessageRecord] = []
         self._lock = threading.Lock()
 
+    def add(
+        self, message: ACLMessage, *, delivered: bool, reason: DeadLetterReason | None = None
+    ) -> MessageRecord:
+        """Log ``message`` as the next record, numbered 1, 2, ... in append order."""
+        with self._lock:
+            record = MessageRecord(
+                seq=len(self._records) + 1,
+                timestamp=time.time(),
+                message=message,
+                delivered=delivered,
+                reason=reason,
+            )
+            self._records.append(record)
+        return record
+
     def append(self, record: MessageRecord) -> None:
+        """Append a ready-made record (its ``seq`` is kept as given)."""
         with self._lock:
             self._records.append(record)
 
@@ -198,14 +216,7 @@ class MessageRouter:
                 mailbox.send(msg)
             except MailboxClosedError:
                 reason = DeadLetterReason.RECEIVER_CLOSED
-        record = MessageRecord(
-            seq=len(self._log) + 1,
-            timestamp=time.time(),
-            message=msg,
-            delivered=reason is None,
-            reason=reason,
-        )
-        self._log.append(record)
+        record = self._log.add(msg, delivered=reason is None, reason=reason)
         if reason is not None:
             self._dead_letters.append(DeadLetter(msg, reason, record.timestamp))
         self._notify(record)

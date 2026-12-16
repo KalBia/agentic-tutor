@@ -12,6 +12,9 @@ which applies its own policy to the *node*. The root node is the
 
 Stopping is graceful: every actor is asked to finish the message it is
 processing, and only actors still busy after the grace period are cancelled.
+A handler that is waiting in :meth:`~agentic_tutor.orchestrator.actor.Actor.ask`
+gets no grace: the actor's mailbox is closed, so the reply could not arrive,
+and the ask fails at once with ``ActorStoppedError``.
 ``async with ActorSystem() as system:`` guarantees that no task survives the
 block.
 """
@@ -216,8 +219,9 @@ class ActorSupervisor:
 
         Every actor gets up to ``timeout`` seconds (default: the system's
         ``stop_timeout``) to finish the message it is processing, then its task
-        is cancelled. Messages an actor did not reach are dead-lettered with
-        reason ``actor-stopped``.
+        is cancelled. A pending ``ask`` fails at once (see the module docstring).
+        Messages an actor did not reach are dead-lettered with reason
+        ``actor-stopped``, each once, however often ``stop`` is called.
         """
         await self._stop_children(self.stop_timeout if timeout is None else timeout)
         if self._done is not None:

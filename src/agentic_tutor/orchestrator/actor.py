@@ -87,7 +87,8 @@ class ActorStoppedError(RuntimeError):
 
 def handler_name(gaia_protocol: GaiaProtocol | str) -> str:
     """Handler method name for a Gaia protocol, e.g. ``PrzekazanieMateriałów`` ->
-    ``"on_przekazanie_materialow"`` (snake case, Polish diacritics dropped).
+    ``"on_przekazanie_materialow"``, ``ProśbaOMateriały`` -> ``"on_prosba_o_materialy"``
+    (snake case, Polish diacritics dropped).
     """
     value = gaia_protocol.value if isinstance(gaia_protocol, GaiaProtocol) else str(gaia_protocol)
     # NFD splits e.g. "ó" into "o" + accent; "ł" is a letter of its own, so map it by hand.
@@ -95,7 +96,10 @@ def handler_name(gaia_protocol: GaiaProtocol | str) -> str:
     plain = "".join(
         char for char in unicodedata.normalize("NFD", value) if not unicodedata.combining(char)
     )
-    return "on_" + re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", plain).lower()
+    # A word starts at a capital after a lower-case letter or digit, or at the last
+    # capital of a run ("ProsbaOMaterialy" -> "Prosba_O_Materialy").
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", plain)
+    return "on_" + words.lower()
 
 
 class Actor:

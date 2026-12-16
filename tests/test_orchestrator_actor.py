@@ -140,6 +140,7 @@ async def stop_actors(actors: list[Actor], tasks: list[asyncio.Task[None]]) -> N
         (G.ZAMKNIECIE_SESJI, "on_zamkniecie_sesji"),
         (G.ZLECENIE_UZUPELNIENIA_BAZY, "on_zlecenie_uzupelnienia_bazy"),
         (G.PYTANIE, "on_pytanie"),
+        (G.PROSBA_O_MATERIALY, "on_prosba_o_materialy"),  # a run of capitals: "OM"
         ("PrzekazanieMateriałów", "on_przekazanie_materialow"),
     ],
 )
