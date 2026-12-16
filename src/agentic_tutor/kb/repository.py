@@ -11,7 +11,11 @@ Search ranks *accepted* fragments of one subject:
 
 * with a ``query_embedding``: by cosine distance on ``bwb_fragments.embedding``
   (score = 1 − distance, so 1 is identical); fragments without an embedding
-  do not take part;
+  do not take part. Through the hnsw index the query sets
+  ``hnsw.iterative_scan = strict_order`` itself, so filtering by subject does
+  not drop results whatever the server default is (``strict_order`` in
+  pgvector 1.0, ``off`` in 0.8; requires pgvector >= 0.8). pgvector stops after
+  ``hnsw.max_scan_tuples`` (20 000 by default) visited rows;
 * without one: by keyword overlap, the same scoring as the SQLite prototype,
   so the ``coverage_min_score`` threshold keeps its meaning.
 
@@ -112,15 +116,21 @@ class PgKnowledgeBase:
                 f"query embedding has {len(values)} dimensions, "
                 f"the embeddings of subject {subject!r} have {stored['dims']}"
             )
-        rows = self._rows(
-            _embedding_search_sql(len(values)),
-            {
-                "subject": subject,
-                "status": FragmentStatus.ACCEPTED.value,
-                "query": _vector_literal(values),
-                "limit": limit,
-            },
-        )
+        with self.conn.transaction():
+            # An hnsw index scan yields about hnsw.ef_search nearest candidates of the
+            # whole table *before* the subject / status filter. Iterative scans keep
+            # scanning until ``limit`` rows pass it, in exact order. pgvector 1.0 does
+            # this by default, 0.8 does not, so the query does not rely on the default.
+            self.conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+            rows = self._rows(
+                _embedding_search_sql(len(values)),
+                {
+                    "subject": subject,
+                    "status": FragmentStatus.ACCEPTED.value,
+                    "query": _vector_literal(values),
+                    "limit": limit,
+                },
+            )
         return [
             ScoredFragment(_row_to_fragment(row), max(0.0, 1.0 - row["distance"]))
             for row in rows

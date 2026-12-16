@@ -7,6 +7,7 @@ implementation, so both storages behave the same for the agents.
 from __future__ import annotations
 
 import math
+import random
 import uuid
 from datetime import datetime
 
@@ -257,6 +258,43 @@ def test_search_query_can_use_the_cosine_index(conn):
         {"subject": "Analiza zespolona", "status": ACCEPTED, "query": "[1,0,0]", "limit": 5},
     ).fetchall()
     assert any("Index Scan using bwb_fragments_embedding_hnsw_idx" in line[0] for line in plan)
+
+
+def test_filtered_search_through_the_index_returns_every_requested_fragment(conn):
+    """hnsw yields about ``hnsw.ef_search`` candidates of the whole table before the
+    subject filter; a subject sharing the table with many others must not lose results.
+
+    pgvector 1.0 scans iteratively by default, 0.8 does not: the session is set to the
+    0.8 default (``off``) to check that the repository does not depend on it.
+    """
+    rng = random.Random(7)
+    dims = 8
+
+    def vector() -> list[float]:
+        return [rng.gauss(0, 1) for _ in range(dims)]
+
+    for s in range(20):
+        for i in range(50):
+            literal = "[" + ",".join(f"{x:.4f}" for x in vector()) + "]"
+            insert_fragment(conn, id=f"frag-{s}-{i}", subject=f"Przedmiot {s}", embedding=literal)
+    migrate.ensure_embedding_index(conn, dims)
+    conn.execute("ANALYZE bwb_fragments")
+    conn.execute("SET enable_sort = off")  # leaves the cosine index as the only plan
+    conn.execute("SET hnsw.iterative_scan = off")  # pgvector 0.8's default
+    query = vector()
+    plan = conn.execute(
+        "EXPLAIN " + _embedding_search_sql(dims),
+        {"subject": "Przedmiot 7", "status": ACCEPTED, "limit": 10,
+         "query": "[" + ",".join(map(str, query)) + "]"},
+    ).fetchall()
+    assert any("bwb_fragments_embedding_hnsw_idx" in line[0] for line in plan)
+
+    found = PgKnowledgeBase(conn).search("Przedmiot 7", "", limit=10, query_embedding=query)
+
+    assert len(found) == 10  # the subject has 50 fragments
+    assert {s.fragment.subject for s in found} == {"Przedmiot 7"}
+    scores = [s.score for s in found]
+    assert scores == sorted(scores, reverse=True)
 
 
 def test_duplicate_ids_are_rejected(pg, subject):
