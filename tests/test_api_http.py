@@ -1,0 +1,150 @@
+"""HTTP part of the web API: health, materials upload, static files."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agentic_tutor.api import app as app_module
+from agentic_tutor.api.app import create_app
+
+
+@pytest.fixture
+def client():
+    return TestClient(create_app(static_dir=Path("does-not-exist")))
+
+
+def _md(text: str) -> bytes:
+    return f"# Wykład\n\n{text}".encode()
+
+
+def test_health(client):
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_upload_parses_good_files(client):
+    long_text = "\n\n".join(f"Akapit {i} " + "x" * 600 for i in range(4))  # > 2 chunks
+    response = client.post(
+        "/api/materials",
+        files=[
+            ("files", ("wyklad.md", _md(long_text), "text/markdown")),
+            ("files", ("notatki.txt", b"Residua", "text/plain")),
+        ],
+    )
+    assert response.status_code == 200
+    files = response.json()["files"]
+    assert files[0]["name"] == "wyklad.md"
+    assert files[0]["status"] == "ok"
+    assert files[0]["chunk_count"] >= 2
+    assert files[1] == {"name": "notatki.txt", "status": "ok", "chunk_count": 1, "error": None}
+
+
+def test_upload_reports_bad_files_next_to_good_ones(client):
+    response = client.post(
+        "/api/materials",
+        files=[
+            ("files", ("wyklad.md", _md("Residua"), "text/markdown")),
+            ("files", ("slajdy.png", b"\x89PNG", "image/png")),  # unsupported extension
+            ("files", ("skan.pdf", b"this is not a pdf", "application/pdf")),  # unparsable
+            ("files", ("notatki.txt", b"\xff\xfe\x00", "text/plain")),  # not UTF-8
+            ("files", ("pusty.md", b"", "text/markdown")),  # no text
+        ],
+    )
+    assert response.status_code == 200
+    files = response.json()["files"]
+    assert [f["status"] for f in files] == ["ok", "error", "error", "error", "error"]
+    assert all(f["chunk_count"] == 0 and f["error"] for f in files[1:])
+    assert ".png" in files[1]["error"]
+    assert "could not parse" in files[2]["error"]
+    assert "could not parse" in files[3]["error"]  # UTF-8 decoding failure
+
+
+def test_upload_rejects_oversized_file(client, monkeypatch):
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 64)
+    response = client.post(
+        "/api/materials",
+        files=[("files", ("duzy.md", _md("x" * 2000), "text/markdown"))],
+    )
+    assert response.status_code == 200
+    (report,) = response.json()["files"]
+    assert report["status"] == "error"
+    assert report["chunk_count"] == 0
+    assert "too large" in report["error"]
+
+
+def test_upload_rejects_too_many_files(client, monkeypatch):
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_FILES", 1)
+    response = client.post(
+        "/api/materials",
+        files=[("files", (f"{i}.md", _md("x"), "text/markdown")) for i in range(2)],
+    )
+    assert response.status_code == 400
+    assert "too many files" in response.json()["detail"]
+
+
+def test_upload_without_files_field_is_unprocessable(client):
+    assert client.post("/api/materials", json={"files": []}).status_code == 422
+    assert client.post("/api/materials", content=b"", headers={"Content-Type": "multipart/form-data"}).status_code in (
+        400,
+        422,
+    )
+
+
+def test_upload_valid_pdf(client):
+    pytest.importorskip("pypdf")
+    response = client.post(
+        "/api/materials",
+        files=[("files", ("wyklad.pdf", _minimal_pdf(), "application/pdf"))],
+    )
+    assert response.status_code == 200
+    assert response.json()["files"][0] == {
+        "name": "wyklad.pdf",
+        "status": "ok",
+        "chunk_count": 1,
+        "error": None,
+    }
+
+
+def _minimal_pdf() -> bytes:
+    """A one-page PDF with a single text line (written by hand: pypdf only reads)."""
+    stream = b"BT /F1 12 Tf 72 720 Td (Residua zespolone) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
+def test_serves_built_web_app_when_dist_exists(tmp_path):
+    (tmp_path / "index.html").write_text("<h1>AASD Tutor</h1>", encoding="utf-8")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "app.js").write_text("console.log('ok')", encoding="utf-8")
+    with TestClient(create_app(static_dir=tmp_path)) as client:
+        assert client.get("/").status_code == 200
+        assert "AASD Tutor" in client.get("/").text
+        assert client.get("/assets/app.js").status_code == 200
+        assert client.get("/api/health").json() == {"status": "ok"}  # the API wins over static files
+        assert client.get("/missing-page").status_code == 404
+
+
+def test_without_dist_the_root_is_not_served(tmp_path):
+    with TestClient(create_app(static_dir=tmp_path / "dist")) as client:
+        assert client.get("/").status_code == 404
