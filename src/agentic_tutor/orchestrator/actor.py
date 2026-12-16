@@ -25,6 +25,7 @@ import unicodedata
 import uuid
 from collections import deque
 from collections.abc import Callable
+from typing import Protocol
 
 from agentic_tutor.acl import ACLMessage, GaiaProtocol
 from agentic_tutor.orchestrator.mailbox import Mailbox, MailboxClosedError
@@ -34,6 +35,13 @@ DEFAULT_ASK_TIMEOUT = 30.0
 """Seconds an :meth:`Actor.ask` waits for a reply unless told otherwise."""
 
 _logger = logging.getLogger(__name__)
+
+
+class ReplyFilter(Protocol):
+    """Decides whether a reply is the one an :meth:`Actor.ask` waits for."""
+
+    def __call__(self, msg: ACLMessage) -> bool: ...
+
 
 _POLISH_LETTERS = str.maketrans({"ł": "l", "Ł": "L"})
 
@@ -108,6 +116,7 @@ class Actor:
         self.router = router
         self.mailbox = mailbox if mailbox is not None else Mailbox()
         self._pending: dict[str, asyncio.Future[ACLMessage]] = {}
+        self._accept: dict[str, ReplyFilter] = {}  # reply_with -> filter of the pending ask
         self._held: deque[ACLMessage] = deque()
         self._handler: asyncio.Task[None] | None = None
         self._failure: ActorFailure | None = None
@@ -191,13 +200,24 @@ class Actor:
         """
         return self.ref(to).send(msg)
 
-    async def ask(self, msg: ACLMessage, timeout: float | None = DEFAULT_ASK_TIMEOUT) -> ACLMessage:
+    async def ask(
+        self,
+        msg: ACLMessage,
+        timeout: float | None = DEFAULT_ASK_TIMEOUT,
+        accept: ReplyFilter | None = None,
+    ) -> ACLMessage:
         """Send ``msg`` and await the reply to it.
 
         The request is sent as this actor and its ``reply_with`` correlates the
-        reply (``in_reply_to``). While waiting, the actor keeps receiving:
-        the reply resolves this call, other messages go to the normal handlers
-        (after the calling handler returns, since one handler runs at a time).
+        reply (``in_reply_to``). Without ``accept`` the first reply ends the
+        wait. In FIPA-Request that is the ``agree``, so pass for example
+        ``accept=lambda r: r.performative is Performative.INFORM`` to wait for the
+        result; a reply that ``accept`` rejects is handled like an ordinary
+        message once the calling handler returns.
+
+        While waiting, the actor keeps receiving: the reply resolves this call,
+        other messages go to the normal handlers (after the calling handler
+        returns, since one handler runs at a time).
         Requires this actor's :meth:`run` loop to be running, which is the case
         inside a handler of a supervised actor. Do not ``ask`` an agent that
         has to ``ask`` this actor back to answer: both would wait for each other
@@ -216,6 +236,8 @@ class Actor:
         key = msg.reply_with
         future: asyncio.Future[ACLMessage] = asyncio.get_running_loop().create_future()
         self._pending[key] = future
+        if accept is not None:
+            self._accept[key] = accept
         try:
             if not self.router.send(msg):
                 raise AskUndeliverableError(msg)
@@ -226,6 +248,7 @@ class Actor:
         finally:
             # Whatever happens, the correlation entry goes away with the call.
             self._pending.pop(key, None)
+            self._accept.pop(key, None)
 
     # -- extension points --------------------------------------------------
 
@@ -302,6 +325,9 @@ class Actor:
         future = self._pending.get(msg.in_reply_to)
         if future is None or future.done():
             return False
+        accept = self._accept.get(msg.in_reply_to)
+        if accept is not None and not accept(msg):
+            return False  # answers the same request, but is not the reply this ask waits for
         future.set_result(msg)
         return True
 

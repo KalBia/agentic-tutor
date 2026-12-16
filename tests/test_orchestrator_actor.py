@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from orchestrator_support import assert_no_leaked_tasks, msg, reply_to, wait_until
 
-from agentic_tutor.acl import ACLMessage
+from agentic_tutor.acl import ACLMessage, Performative
 from agentic_tutor.acl import GaiaProtocol as G
 from agentic_tutor.orchestrator.actor import (
     Actor,
@@ -67,6 +67,27 @@ class Tutor(Actor):
         noise.reply_with = "noise"
         self.ref(message.sender).send(noise)
         self.ref(message.sender).send(reply_to(message, {"answer": 42}))
+
+
+class PoliteTutor(Actor):
+    """Answers with agree first and the result second, both replies to the request."""
+
+    async def on_pytanie(self, message: ACLMessage) -> None:
+        self.ref(message.sender).send(message.reply(Performative.AGREE))
+        self.ref(message.sender).send(reply_to(message, {"answer": 42}))
+
+
+class PatientAsker(Recorder):
+    """Asks and waits for the result act only, not for the agree before it."""
+
+    def __init__(self, name: str, router: MessageRouter) -> None:
+        super().__init__(name, router)
+        self.results: list[object] = []
+
+    async def on_start_sesji(self, message: ACLMessage) -> None:
+        request = msg("Tutor-s1", sender=self.name, reply_with="r1")
+        accept = lambda reply: reply.performative is Performative.INFORM
+        self.results.append((await self.ask(request, accept=accept)).content)
 
 
 class Crasher(Actor):
@@ -236,6 +257,39 @@ async def test_reply_to_another_conversation_does_not_resolve_the_ask():
         assert asker.results == ["timeout"]  # "other" is not the reply to "r1"
         # It was held while the handler waited, then delivered to a normal handler.
         await wait_until(lambda: ("odpowiedz", {}) in asker.seen)
+    finally:
+        await stop_actors([asker, tutor], tasks)
+
+
+@pytest.mark.asyncio
+async def test_ask_with_accept_waits_for_the_act_it_accepts():
+    router = MessageRouter()
+    asker, tutor = PatientAsker("AgentStudenta-s1", router), PoliteTutor("Tutor-s1", router)
+    tasks = await run_actors(asker, tutor)
+    try:
+        router.send(msg("AgentStudenta-s1", gaia_protocol=G.START_SESJI, content={"id": "r1"}))
+        await wait_until(lambda: asker.results)
+
+        assert asker.results == [{"answer": 42}]  # the agree did not end the wait
+        # The agree was held while the handler waited, then handled like any other message.
+        await wait_until(lambda: asker.seen)
+        assert [name for name, _ in asker.seen] == ["pytanie"]
+        assert router.dead_letters == []
+    finally:
+        await stop_actors([asker, tutor], tasks)
+    await assert_no_leaked_tasks()
+
+
+@pytest.mark.asyncio
+async def test_ask_without_accept_returns_the_first_reply_the_agree():
+    router = MessageRouter()
+    asker, tutor = Asker("AgentStudenta-s1", router), PoliteTutor("Tutor-s1", router)
+    tasks = await run_actors(asker, tutor)
+    try:
+        router.send(msg("AgentStudenta-s1", gaia_protocol=G.START_SESJI, content={"id": "r1"}))
+        await wait_until(lambda: asker.results)
+
+        assert asker.results == [{}]  # the agree, as before
     finally:
         await stop_actors([asker, tutor], tasks)
 
