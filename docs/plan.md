@@ -26,15 +26,17 @@ Timebox: 90 minutes, one person drives, the other three follow; no database and 
 
 ### Week 1 (2–8 Dec): foundations and setup
 
-- [ ] Public repo aasd-tutor: docs/, src/orchestrator/, src/agents/, src/tools/, src/kb/, web/, tests/, CI on pull requests (KB)
-- [ ] docker-compose with PostgreSQL + pgvector, .env template, README (KB)
-- [ ] Actor runtime: asyncio mailboxes, message router, supervision tree (KB)
-- [ ] FIPA-ACL message schema: performative, protocol, conversation-id, reply-with / in-reply-to, ontology, language (KB)
-- [ ] BWB and verdict-register database schema with migrations (AM)
-- [ ] Tool layer: search API client, PDF / PPTX / HTML parser, chunking and embeddings (MG)
-- [ ] FastAPI + WebSocket skeleton and React (Vite) app with file upload (AZ)
-- [ ] 1.5 h prototype block: prototype.py runs the full TUT happy path with a stubbed LLM and logs every message (all)
-- [ ] Logged FIPA-ACL messages verified against Report B chapters 5 and 11 (all)
+- [x] Public repo aasd-tutor: docs/, src/orchestrator/, src/agents/, src/tools/, src/kb/, web/, tests/, CI on pull requests (KB)
+  - Note: the modules live under `src/agentic_tutor/` (`orchestrator/`, `agents/`, `tools/`, `kb/`, `api/`); `web/` is at the repository root.
+- [x] docker-compose with PostgreSQL + pgvector, .env template, README (KB)
+- [x] Actor runtime: asyncio mailboxes, message router, supervision tree (KB)
+- [x] FIPA-ACL message schema: performative, protocol, conversation-id, reply-with / in-reply-to, ontology, language (KB)
+- [x] BWB and verdict-register database schema with migrations (AM)
+- [x] Tool layer: search API client, PDF / PPTX / HTML parser, chunking and embeddings (MG)
+- [x] FastAPI + WebSocket skeleton and React (Vite) app with file upload (AZ)
+- [x] 1.5 h prototype block: prototype.py runs the full TUT happy path with a stubbed LLM and logs every message (all)
+- [x] Logged FIPA-ACL messages verified against Report B chapters 5 and 11 (all)
+  - Result: [`prototype-verification.md`](prototype-verification.md) (30 of 31 messages conform; 1 open point for the team, 1 deviation fixed).
 
 ### Week 2 (9–15 Dec): implement the six agent types
 

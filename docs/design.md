@@ -22,7 +22,7 @@ the code base, and lists the implementation decisions the report leaves open.
 
 | Resource | Where |
 |---|---|
-| BWB, Rejestr werdyktów | SQLite per subject (`TUTOR_DATA_DIR/<subject>.sqlite`); write access only via `KnowledgeBaseWriter`, held by the Reviewer |
+| BWB, Rejestr werdyktów | SQLite per subject (`TUTOR_DATA_DIR/<subject>.sqlite`); write access only via `KnowledgeBaseWriter`, held by the Reviewer. The PostgreSQL + pgvector twin (`kb/`, same safety rules enforced by the database) is not used by the agents yet |
 | Stan sesji | `SessionState` (supervisor.py) — safety of LOKAJ enforced in `set_mode()` / `close()` |
 | Licznik prób | local variable of `ResearcherAgent.run_cycle()` (D3) |
 | Lista luk, Krok nauki, Pytanie/Odpowiedź diagnostyczna | `SessionGraphState` (`graph/state.py`) |
@@ -36,6 +36,19 @@ the code base, and lists the implementation decisions the report leaves open.
   (`conversation-id`, `reply-with`, `in-reply-to`, `ontology = bwb-nauka-v1`, JSON content).
 * Every message is appended to `state["transcript"]`; `agentic-tutor run --trace` prints it.
   Tests assert the ordering against the choreography (Fig. 11).
+* The prototype's message log was checked message by message against chapters 5 and 11 of
+  the report: [`prototype-verification.md`](prototype-verification.md) lists the open
+  points (one deviation, decision 8 below).
+
+## Actor runtime and infrastructure → `orchestrator/`, `kb/`, `tools/`, `api/`, `web/`
+
+| Piece | Where |
+|---|---|
+| Actor runtime: asyncio mailboxes, message router, supervision tree | `orchestrator/` (`mailbox.py`, `router.py`, `actor.py`, `supervision.py`) |
+| Week 1 prototype: the TUT happy path as messages between actors | `prototype.py` (`python -m prototype`) |
+| PostgreSQL BWB + verdict register: schema, SQL migrations, repository | `kb/` (`migrations/`, `migrate.py`, `repository.py`) |
+| Web search (Tavily / Brave, offline catalog fallback), PDF / PPTX / HTML parsers, chunking, embeddings | `tools/` (`web_search.py`, `parsers.py`, `chunking.py`, `embeddings.py`) |
+| FastAPI skeleton (health, file upload, WebSocket) and the React (Vite) upload + chat page | `api/`, `web/`; no agent is attached yet |
 
 ## BPMN processes (§10) → `graph/session.py`
 
@@ -73,6 +86,7 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    the student gets KomunikatLuki. Alternative: keep it open until the student ends the session.
 2. **Feedback after a control answer** is sent as an `inform` in the
    KontrolaZrozumienia conversation; the interaction model has no separate message for it.
+   The prototype does not send it yet: the Tutor keeps the decision to itself.
 3. **Inconsistency reports** (ZgłoszenieNiespójności) bypass the session graph:
    AgentStudenta talks directly to the per-subject Reviewer (`cli.report_inconsistency`),
    which matches the asynchronous, cross-session nature of PRZEGLĄD.
@@ -83,13 +97,27 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
 6. **In-process agents.** Agents are Python objects exchanging `ACLMessage`s
    synchronously inside one LangGraph run; there is no message bus. Moving to a
    FIPA platform (e.g. SPADE) means turning each `handle_*` method into a behaviour.
+   Since Week 1 the actor runtime exists in `orchestrator/`: each agent is an actor with
+   a mailbox, a router delivers the `ACLMessage`s and a supervision tree restarts failed
+   actors. `python -m prototype` runs the TUT happy path on it with a stubbed LLM. The CLI
+   session (`agentic-tutor run`) still runs in-process through LangGraph; moving it onto
+   the runtime is Week 2 work.
 7. **Persistence of the session itself** uses an in-memory checkpointer; the
    Supervisor-restart requirement (§9.1) needs a persistent saver (`langgraph-checkpoint-sqlite`).
+8. **ProśbaOMateriały runs in the conversation of the ZlecenieUzupełnieniaBazy order.** The
+   Researcher asks the student for the goal and materials with the order's
+   `conversation-id` instead of opening its own conversation, which ties the request to the
+   order but makes one conversation-id cover two protocols and three agents. It is the one
+   deviation of the prototype's log from Report B (chapter 11.2); to confirm with the team.
 
-## TODO (stubs in the bootstrap)
+## TODO
 
-* `tools/search.py` — real web search instead of the static catalog.
-* `tools/documents.py` — PPTX / HTML parsing.
+Done in Week 1: web search (`tools/web_search.py`, static catalog as the offline fallback),
+PPTX / HTML parsing (`tools/parsers.py`) and the web UI skeleton (`api/`, `web/`).
+
+Still open:
+
 * Reviewer: calculation tool (Python + SymPy) to check derivations (§10.2).
 * Diagnostyk: use archival exam tasks from BWB as a diagnostic task bank.
-* Web UI (`web/`, §10.2) as an alternative AgentStudenta.
+* Wire the agents to the WebSocket; the web UI (`web/`, §10.2) as an alternative AgentStudenta.
+* Move storage from SQLite to the PostgreSQL schema in `kb/` (repository exists, agents do not use it).
