@@ -41,6 +41,7 @@ from agentic_tutor.ontology import (
     SourceType,
     SupplementRequest,
     SupplementResult,
+    Verdict,
     VerdictKind,
 )
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
@@ -73,7 +74,7 @@ class ResearcherAgent:
         llm: LLM,
         search: MaterialSearch,
         kb: KnowledgeBase,
-        reviewer: ReviewerAgent,
+        reviewer: ReviewerAgent | None = None,
         *,
         max_attempts: int = 3,
     ):
@@ -119,7 +120,7 @@ class ResearcherAgent:
         exchanged: list[ACLMessage] = []
 
         attempts = 0  # ProwadzenieLicznikaPrób: reset for every order / request
-        candidates = self._find_candidates(request)  # PoszukiwanieMateriałów
+        candidates = self.find_candidates(request)  # PoszukiwanieMateriałów
         accepted_fragment_ids: list[str] = []
         verdicts = []
 
@@ -131,20 +132,13 @@ class ResearcherAgent:
         while candidates and not done():
             material = candidates.pop(0)
             while True:
+                if self.reviewer is None:
+                    raise RuntimeError(
+                        "run_cycle() calls the Reviewer object directly; a message-driven Researcher "
+                        "sends material_message() and applies after_verdict() to the Werdykt instead"
+                    )
                 # PrzekazanieMateriałów (request) → Werdykt (inform)
-                out = ACLMessage(
-                    performative=Performative.REQUEST,
-                    sender=self.name,
-                    receiver=self.reviewer.name,
-                    protocol=InteractionProtocol.FIPA_REQUEST,
-                    gaia_protocol=GaiaProtocol.PRZEKAZANIE_MATERIALOW,
-                    conversation_id=conversation_id,
-                    content={
-                        "material": material.model_dump(mode="json"),
-                        "goal": request.goal,
-                        "topic": request.topic,
-                    },
-                )
+                out = self.material_message(material, request, conversation_id, self.reviewer.name)
                 reply = self.reviewer.handle_material(out)
                 exchanged += [out, reply]
                 verdict = verdict_from_reply(reply)
@@ -153,12 +147,9 @@ class ResearcherAgent:
                 if verdict.kind is VerdictKind.ACCEPTED:
                     accepted_fragment_ids += verdict.fragment_ids
                     break
-                if material.source_type is SourceType.EXTERNAL:
-                    attempts += 1  # ProwadzenieLicznikaPrób
-                if verdict.kind is VerdictKind.NEEDS_REVISION and attempts < self.max_attempts:
-                    material = self._revise(material, verdict.justification)  # PoprawaMateriału
-                    continue
-                break  # rejected (or out of attempts): go to the next candidate
+                material, attempts = self.after_verdict(verdict, material, attempts)
+                if material is None:
+                    break  # rejected (or out of attempts): go to the next candidate
 
         result = SupplementResult(
             success=bool(accepted_fragment_ids),
@@ -168,7 +159,37 @@ class ResearcherAgent:
         )
         return result, exchanged
 
-    def _find_candidates(self, request: SupplementRequest) -> list[Material]:
+    def material_message(
+        self, material: Material, request: SupplementRequest, conversation_id: str, reviewer: str
+    ) -> ACLMessage:
+        """PrzekazanieMateriałów (request) to the Reviewer ``reviewer`` (by name); the reply is the Werdykt."""
+        return ACLMessage(
+            performative=Performative.REQUEST,
+            sender=self.name,
+            receiver=reviewer,
+            protocol=InteractionProtocol.FIPA_REQUEST,
+            gaia_protocol=GaiaProtocol.PRZEKAZANIE_MATERIALOW,
+            conversation_id=conversation_id,
+            content={
+                "material": material.model_dump(mode="json"),
+                "goal": request.goal,
+                "topic": request.topic,
+            },
+        )
+
+    def after_verdict(self, verdict: Verdict, material: Material, attempts: int) -> tuple[Material | None, int]:
+        """ProwadzenieLicznikaPrób and [PoprawaMateriału] after a Werdykt ≠ accepted.
+
+        Returns the material to verify next — the same one, revised — or None when
+        the cycle moves on to the next candidate, together with the new attempt count.
+        """
+        if material.source_type is SourceType.EXTERNAL:
+            attempts += 1  # ProwadzenieLicznikaPrób
+        if verdict.kind is VerdictKind.NEEDS_REVISION and attempts < self.max_attempts:
+            return self._revise(material, verdict.justification), attempts  # PoprawaMateriału
+        return None, attempts
+
+    def find_candidates(self, request: SupplementRequest) -> list[Material]:
         """Student materials first (initial order only), then search results,
         skipping materials rejected earlier (verdict registry) and sources already in BWB."""
         rejected = self.kb.rejected_material_keys(request.subject)

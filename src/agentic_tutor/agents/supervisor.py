@@ -117,12 +117,18 @@ class SupervisorAgent:
             protocol=InteractionProtocol.SINGLE,
         )
 
-    def close_messages(self, state: SessionState, student: str) -> list[ACLMessage]:
+    def close_messages(
+        self, state: SessionState, student: str, *, start: ACLMessage | None = None
+    ) -> list[ACLMessage]:
         """ZamknięcieSesji to the student (inform | failure) and to every active agent
-        (cancel for conversations the Supervisor opened, inform otherwise)."""
+        (cancel for conversations the Supervisor opened, inform otherwise).
+
+        With ``start`` (the StartSesji request) the student's message is paired with it
+        (``in_reply_to``), as the act that closes the StartSesji conversation."""
         content = {"termination": state.termination.value, "message": CLOSING_TEXT[state.termination]}
         perf = Performative.FAILURE if state.termination is Termination.FAILURE else Performative.INFORM
-        msgs = [self._msg(perf, student, GaiaProtocol.ZAMKNIECIE_SESJI, state.start_conversation, content)]
+        closing = self._msg(perf, student, GaiaProtocol.ZAMKNIECIE_SESJI, state.start_conversation, content)
+        msgs = [closing.model_copy(update={"in_reply_to": start.reply_with}) if start else closing]
         for agent, conversation in state.active_agents.items():
             msgs.append(
                 self._msg(
