@@ -13,7 +13,8 @@ from agentic_tutor.agents.tutor import TutorAgent
 from agentic_tutor.config import Settings
 from agentic_tutor.llm import LLM, make_llm
 from agentic_tutor.storage.knowledge_base import KnowledgeBase, open_knowledge_base
-from agentic_tutor.tools.search import MaterialSearch, StaticCatalogSearch
+from agentic_tutor.tools.search import MaterialSearch
+from agentic_tutor.tools.web_search import make_material_search
 
 
 @dataclass
@@ -55,7 +56,7 @@ def build_session_agents(
                 else llm
             )
         reviewer = ReviewerAgent(subject, reviewer_llm, kb)
-    search = search or StaticCatalogSearch()
+    search = search or make_material_search(settings)  # web search when configured, else the static catalog
     return SessionAgents(
         session_id=session_id,
         subject=subject,

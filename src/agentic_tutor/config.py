@@ -14,6 +14,10 @@ except ImportError:  # pragma: no cover
     pass
 
 
+#: Values accepted for ``SEARCH_PROVIDER`` ("none": static catalog, no network).
+SEARCH_PROVIDERS = frozenset({"tavily", "brave", "none"})
+
+
 def _int(name: str, default: int) -> int:
     return int(os.getenv(name, default))
 
@@ -41,6 +45,39 @@ class Settings:
     max_steps_per_gap: int = 4  # implementation guard, see docs/design.md
     coverage_min_score: float = 0.5  # keyword-overlap threshold for "covered" (≈ 2 hits)
 
+    # External web search for the Researcher: provider ∈ {tavily, brave, none};
+    # "none" (or a missing API key) keeps the deterministic static catalog.
+    search_provider: str = "none"
+    tavily_api_key: str | None = None
+    brave_api_key: str | None = None
+    search_timeout: int = 20  # seconds, per HTTP request
+
+    # Splitting of course documents and web pages into materials.
+    chunk_max_chars: int = 1500
+    chunk_overlap: int = 0  # characters repeated at the start of consecutive chunks
+
+    # Embeddings (semantic search over the BWB). Without EMBEDDINGS_MODEL the
+    # deterministic offline HashingEmbedder is used; base URL and API key fall
+    # back to the OpenAI-compatible endpoint above when left unset.
+    embeddings_model: str | None = None
+    embeddings_base_url: str | None = None
+    embeddings_api_key: str | None = None
+    embeddings_batch_size: int = 32  # texts per request
+    embeddings_timeout: int = 60  # seconds, per request
+    embeddings_hashing_dim: int = 256  # vector size of the HashingEmbedder fallback
+
+    def __post_init__(self) -> None:
+        provider = self.search_provider.strip().lower()
+        object.__setattr__(self, "search_provider", provider)
+        if provider not in SEARCH_PROVIDERS:
+            raise ValueError(
+                f"SEARCH_PROVIDER={self.search_provider!r} is unknown — use one of {sorted(SEARCH_PROVIDERS)}"
+            )
+        if not 0 <= self.chunk_overlap < self.chunk_max_chars:
+            raise ValueError("CHUNK_OVERLAP must satisfy 0 <= CHUNK_OVERLAP < CHUNK_MAX_CHARS")
+        if self.embeddings_batch_size <= 0 or self.embeddings_hashing_dim <= 0:
+            raise ValueError("EMBEDDINGS_BATCH_SIZE and EMBEDDINGS_HASHING_DIM must be positive")
+
     @classmethod
     def from_env(cls) -> Settings:
         return cls(
@@ -55,4 +92,16 @@ class Settings:
             max_interview_questions=_int("MAX_INTERVIEW_QUESTIONS", cls.max_interview_questions),
             max_gaps=_int("MAX_GAPS", cls.max_gaps),
             max_steps_per_gap=_int("MAX_STEPS_PER_GAP", cls.max_steps_per_gap),
+            search_provider=os.getenv("SEARCH_PROVIDER", cls.search_provider),
+            tavily_api_key=os.getenv("TAVILY_API_KEY") or None,
+            brave_api_key=os.getenv("BRAVE_API_KEY") or None,
+            search_timeout=_int("SEARCH_TIMEOUT", cls.search_timeout),
+            chunk_max_chars=_int("CHUNK_MAX_CHARS", cls.chunk_max_chars),
+            chunk_overlap=_int("CHUNK_OVERLAP", cls.chunk_overlap),
+            embeddings_model=os.getenv("EMBEDDINGS_MODEL") or None,
+            embeddings_base_url=os.getenv("EMBEDDINGS_BASE_URL") or None,
+            embeddings_api_key=os.getenv("EMBEDDINGS_API_KEY") or None,
+            embeddings_batch_size=_int("EMBEDDINGS_BATCH_SIZE", cls.embeddings_batch_size),
+            embeddings_timeout=_int("EMBEDDINGS_TIMEOUT", cls.embeddings_timeout),
+            embeddings_hashing_dim=_int("EMBEDDINGS_HASHING_DIM", cls.embeddings_hashing_dim),
         )
