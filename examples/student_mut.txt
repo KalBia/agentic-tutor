@@ -1,0 +1,6 @@
+twierdzenie o residuach
+examples/materials
+MUT
+Co mowi twierdzenie o residuach?
+Jak obliczyc residuum w biegunie prostym?
+/koniec

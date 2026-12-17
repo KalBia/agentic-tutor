@@ -1,0 +1,53 @@
+[project]
+name = "agentic-tutor"
+version = "0.1.0"
+description = "Multi-agent system supporting self-study for technical students (Gaia + BPMN + FIPA design, LangGraph implementation)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1.0",
+    "langchain>=1.0",
+    "langchain-openai>=1.0",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+    "httpx>=0.27",
+    "psycopg[binary]>=3.1",
+
+    # web interface (agentic_tutor.api)
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+docs = ["pypdf>=5.0", "python-pptx>=1.0"]
+
+[project.scripts]
+agentic-tutor = "agentic_tutor.cli:main"
+agentic-tutor-web = "agentic_tutor.api.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_tutor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "pg: needs PostgreSQL + pgvector; skipped unless TEST_DATABASE_URL is set",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
