@@ -14,6 +14,7 @@ from agentic_tutor.acl import GaiaProtocol as G
 from agentic_tutor.agents.reviewer import (
     CourseAssessment,
     InconsistencyAssessment,
+    QuotedEquality,
     ReviewAssessment,
     ReviewerAgent,
 )
@@ -77,9 +78,9 @@ class Subject:
 @pytest.fixture
 def subject(kb):
     @asynccontextmanager
-    async def start(**handlers):
+    async def start(find_refuted=lambda equalities: [], **handlers):
         async with ActorSystem() as system:
-            system.spawn(REVIEWER, ReviewerActor, ReviewerAgent(SUBJECT, FakeLLM(handlers), kb))
+            system.spawn(REVIEWER, ReviewerActor, ReviewerAgent(SUBJECT, FakeLLM(handlers), kb, find_refuted=find_refuted))
             yield Subject(system, system.spawn(SENDER, Scripted))
             assert system.restarts(REVIEWER) == 0
         await assert_no_leaked_tasks()
@@ -128,6 +129,29 @@ async def test_course_material_is_only_accepted_or_rejected_for_one_of_two_reaso
     assert "residua" in prompts[0] and "biegun" not in prompts[0]  # judged against the goal, not one gap
     assert verdict["kind"] == ("odrzucony" if reason else "zaakceptowany")
     assert verdict["justification"] == reason
+
+
+@pytest.mark.parametrize(
+    "said, wrong, kind",
+    [
+        ("zaakceptowany", True, "wymaga uzupełnienia"),
+        ("zaakceptowany", False, "zaakceptowany"),
+        ("odrzucony", True, "odrzucony"),
+        ("odrzucony", False, "odrzucony"),
+    ],
+)
+async def test_refuted_calculation_takes_back_an_acceptance_and_nothing_else(subject, kb, said, wrong, kind):
+    answer = ReviewAssessment(
+        verdict=said, justification="Powód.", equalities=[QuotedEquality(quote="2+2=5", left="2+2", right="5")]
+    )
+    async with subject(
+        find_refuted=lambda equalities: equalities if wrong else [], ReviewAssessment=lambda user: answer
+    ) as s:
+        s.verify(material())
+        verdict = await s.verdict()
+    assert verdict["kind"] == kind
+    assert ("2+2 = 5" in verdict["justification"]) is (kind == "wymaga uzupełnienia")
+    assert kb.count(SUBJECT) == (1 if kind == "zaakceptowany" else 0)
 
 
 async def test_page_sent_by_two_sessions_is_assessed_twice_and_stored_once(subject, kb):

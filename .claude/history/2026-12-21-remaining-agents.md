@@ -69,7 +69,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
     the topic or goal may differ.
   - Check: `tests/test_reviewer_actor.py`: the verdicts and what lands in BWB and in the register, course rules, all refuse
     and failure cases, the actor works on after a failure, no interleaving of two requests, other actors not blocked.
-- [ ] **Stage 3: calculation checks with SymPy.**
+- [x] **Stage 3: calculation checks with SymPy.**
   - `sympy` in the main dependencies (and only it in `uv.lock`).
   - New `tools/calculations.py`: an own parser over `ast` with a list of allowed nodes, names and functions (arithmetic,
     elementary functions, `diff`, `limit`, `residue`, definite `integrate` and `summation`); never `sympify`/`parse_expr`,
@@ -179,6 +179,14 @@ Made in the plan, after its review:
   turn comes, orders without `reply_with` are not taken for repeats, the goal of a continued session is written into stage 7.
 - 2026-12-21, stage 2: done. Review: changes needed, all accepted: a page withdrawn while it waited on the list of another
   session came back as a new fragment (now refused), and half of the deliberate breakages went unnoticed by the tests.
+- 2026-12-21, stage 3: done. Changes to the plan: a confirmed and an undecided equality have the same effect, so only "refuted"
+  is worked out. Branches of roots and logarithms are undecided too. Tried with the real model (4 requests): at first it wrote the
+  correct result instead of the wrong one of the material, so it now quotes the material before the equality and before the
+  verdict; after that the false limit was refuted and the correct and the tricky material were accepted.
+  Review: changes needed, all accepted. Correct equalities were refuted, because some integrals of SymPy are wrong and because
+  notation was read too literally (`e`, `i`, `log`, degrees, real cube roots, `y` as a function of `x`). An integral or a sum
+  is now refuted only when a numerical method agrees, ambiguous notation is undecided and so is a difference below 1% between
+  numbers. Checked on 304 correct (none refuted) and 26 false equalities (all refuted).
 
 ## Left open
 - Withdrawing a fragment and writing the reason to the register are two transactions (older): an error between them leaves a

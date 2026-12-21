@@ -16,6 +16,7 @@ Liveness:  RECENZENT = (WERYFIKACJA | PRZEGLĄD)ω
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -32,6 +33,7 @@ from agentic_tutor.ontology import (
     VerdictKind,
 )
 from agentic_tutor.storage.knowledge_base import KnowledgeBase, KnowledgeBaseWriter
+from agentic_tutor.tools.calculations import Equality, find_refuted
 
 COURSE_REJECTION_REASONS = ("brak związku z celem nauki", "nieczytelny")
 
@@ -46,7 +48,19 @@ Verdicts:
 - "zaakceptowany": correct and relevant (the normal case for a good material);
 - "wymaga uzupełnienia": relevant but contains a concrete error that can be fixed — name it;
 - "odrzucony": off-topic, or wrong beyond repair.
-Write a short justification (1-2 sentences) in Polish. Do not invent facts."""
+Write a short justification (1-2 sentences) in Polish. Do not invent facts.
+
+First fill in "equalities": up to 5 calculations of the material that a computer algebra
+system can check. For each one "quote" the words of the material, then write down what the
+quote claims as "left" and "right". You are a copyist here: when the quoted result is
+wrong, the wrong result goes to "right". Do not correct it and do not calculate anything.
+Only equalities claimed to be true for all values of their variables; no definitions, no
+equations to solve, no approximations. Syntax: + - * / **, explicit multiplication, pi, E,
+I (imaginary unit), oo, sqrt, exp, ln, log (base 10), sin, cos, ... (radians),
+diff(f, x), limit(f, x, a), residue(f, z, a), integrate(f, x, a, b) with bounds,
+summation(f, k, a, b).
+Example: quote "pochodna x^2 wynosi 3x", left "diff(x**2, x)", right "3*x".
+Leave the list empty when there is nothing to check."""
 
 COURSE_SYSTEM = """\
 You are the REVIEWER of a tutoring system. The material comes from the student's
@@ -59,7 +73,16 @@ a knowledge-base fragment. Re-verify the fragment against the report and decide
 whether it must be withdrawn. Justify in Polish. Do not invent facts."""
 
 
+class QuotedEquality(Equality):
+    """A calculation of the material. Without the quote the model tends to write down the
+    correct result instead of the claimed one, and there is nothing left to refute."""
+
+    quote: str = Field(description="The words of the material that claim the equality")
+
+
 class ReviewAssessment(BaseModel):
+    # Before the verdict on purpose: the model writes the fields in this order.
+    equalities: list[QuotedEquality] = Field(default_factory=list, description="Calculations to check")
     verdict: Literal["zaakceptowany", "wymaga uzupełnienia", "odrzucony"]
     justification: str
     topics: list[str] = Field(default_factory=list, description="Topics the material covers")
@@ -90,11 +113,19 @@ class MaterialReview:
 class ReviewerAgent:
     agent_type = AgentType.REVIEWER
 
-    def __init__(self, subject: str, llm: LLM, kb: KnowledgeBase):
+    def __init__(
+        self,
+        subject: str,
+        llm: LLM,
+        kb: KnowledgeBase,
+        *,
+        find_refuted: Callable[[list[Equality]], list[Equality]] = find_refuted,
+    ):
         self.subject = subject
         self.name = agent_name(AgentType.REVIEWER, subject.replace(" ", "_"))
         self.llm = llm
         self.kb = kb
+        self.find_refuted = find_refuted
         self._writer = KnowledgeBaseWriter(kb)  # the only writer of BWB
         self._mailbox = threading.Lock()
 
@@ -198,6 +229,10 @@ class ReviewerAgent:
         justification = a.justification.strip()
         if kind is not VerdictKind.ACCEPTED and not justification:
             justification = "Brak uzasadnienia od modelu — materiał wymaga ręcznej oceny."
+        if kind is VerdictKind.ACCEPTED and (wrong := self.find_refuted(a.equalities)):
+            # The tool can only take an acceptance back; it never accepts a material itself.
+            kind = VerdictKind.NEEDS_REVISION
+            justification = "Błędny rachunek: " + "; ".join(str(equality) for equality in wrong)
         verdict = Verdict(material_id=material.id, kind=kind, justification=justification)
         return MaterialReview(verdict, a.topics, a.difficulty)
 
