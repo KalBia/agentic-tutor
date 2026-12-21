@@ -9,24 +9,29 @@ the code base, and lists the implementation decisions the report leaves open.
 | Agent type (report) | Roles | Instances | Module | LLM |
 |---|---|---|---|---|
 | AgentStudenta | STUDENT | 1 / session | `cli.py` (human interface) | — |
-| Nadzorca | LOKAJ | 1 / session | `agents/supervisor.py` | none — deterministic automaton (§10.2) |
+| Nadzorca | LOKAJ | 1 / session | `agents/supervisor.py`, as an actor `agents/supervisor_actor.py` | none — deterministic automaton (§10.2) |
 | Researcher | BADACZ | 1 / session | `agents/researcher.py`, as an actor `agents/researcher_actor.py` | material revision |
-| Reviewer | RECENZENT | **1 / subject**, shared | `agents/reviewer.py` | verification (`REVIEWER_MODEL_NAME` may differ, §10.2) |
-| Diagnostyk | DIAGNOSTYK | 0..1 / session | `agents/diagnostician.py` | questions, analysis, gap list |
-| Tutor | NAUCZYCIEL + MENTOR | 0..1 / session | `agents/tutor.py` | learning steps, decisions, answers |
+| Reviewer | RECENZENT | **1 / subject**, shared | `agents/reviewer.py`, as an actor `agents/reviewer_actor.py` | verification (`REVIEWER_MODEL_NAME` may differ, §10.2); calculations are checked with SymPy |
+| Diagnostyk | DIAGNOSTYK | 0..1 / session | `agents/diagnostician.py`, as an actor `agents/diagnostician_actor.py` | questions, analysis, gap list |
+| Tutor | NAUCZYCIEL + MENTOR | 0..1 / session | `agents/tutor.py`, as an actor `agents/tutor_actor.py` | learning steps, decisions, answers |
 
 `runtime.build_session_agents()` wires one session; pass an existing
-`ReviewerAgent` to share it between concurrent sessions of a subject (D4).
+`ReviewerAgent` to share it between concurrent sessions of a subject (D4). The agents hold the
+rules and the activities; two runtimes call them: the LangGraph session (used by the CLI) and
+the actors. `runtime.spawn_session()` starts the actors of a session. The Researcher, the
+Diagnostyk and the Tutor share the base `agents/session_actor.py` (work in the background,
+retries of model calls, closing).
 
 ## Environment model (§3) → `ontology.py`, `storage/knowledge_base.py`, graph state
 
 | Resource | Where |
 |---|---|
 | BWB, Rejestr werdyktów | SQLite per subject (`TUTOR_DATA_DIR/<subject>.sqlite`); write access only via `KnowledgeBaseWriter`, held by the Reviewer. The PostgreSQL + pgvector twin (`kb/`, same safety rules enforced by the database) is not used by the agents yet |
-| Stan sesji | `SessionState` (supervisor.py) — safety of LOKAJ enforced in `set_mode()` / `close()` |
+| Stan sesji | `SessionState` (supervisor.py) — safety of LOKAJ enforced in `set_mode()` / `close()`; the Nadzorca actor saves it at every step in `storage/sessions.py` (§9.1) |
 | Licznik prób, lista kandydatów | `SupplementCycle` in `agents/researcher.py`, one object per order or request (D3) |
-| Lista luk, Krok nauki, Pytanie/Odpowiedź diagnostyczna | `SessionGraphState` (`graph/state.py`) |
-| Cel nauki | graph state; also remembered per subject so a *continued* session can reuse it |
+| Lista luk | `TeachingPlan` in `agents/tutor.py`: the rules of KROK*, used by both runtimes |
+| Krok nauki, Pytanie/Odpowiedź diagnostyczna | `SessionGraphState` (`graph/state.py`), or local to the actor |
+| Cel nauki | graph state, or one `LearningGoal` per session shared by the Researcher (writes) and the Diagnostyk (reads); also remembered per subject so a *continued* session can reuse it |
 | Materiały niezweryfikowane | `Material`, never stored unless accepted |
 
 ## Interaction model (§5) and FIPA (§11) → `acl.py`
@@ -47,6 +52,7 @@ the code base, and lists the implementation decisions the report leaves open.
 | Actor runtime: asyncio mailboxes, message router, supervision tree | `orchestrator/` (`mailbox.py`, `router.py`, `actor.py`, `supervision.py`) |
 | Week 1 prototype: the TUT happy path as messages between actors | `prototype.py` (`python -m prototype`) |
 | PostgreSQL BWB + verdict register: schema, SQL migrations, repository | `kb/` (`migrations/`, `migrate.py`, `repository.py`) |
+| Calculation checks: own parser of a small expression language, SymPy in a child process with limits | `tools/calculations.py`, `tools/calculation_worker.py` |
 | Web search (Tavily / Brave, offline catalog fallback), PDF / PPTX / HTML parsers, chunking, embeddings | `tools/` (`web_search.py`, `parsers.py`, `chunking.py`, `embeddings.py`) |
 | FastAPI skeleton (health, file upload, WebSocket) and the React (Vite) upload + chat page | `api/`, `web/`; no agent is attached yet |
 
@@ -70,13 +76,15 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
 
 | Property | Enforced in |
 |---|---|
-| Session ends exactly once; sukces ⇒ TUT; porażka ⇒ tryb = brak | `SessionState.close()` |
+| Session ends exactly once; sukces ⇒ TUT; porażka ⇒ tryb = brak | `SessionState.close()`; after a crash of the actor the saved state is used |
 | Only the Reviewer writes BWB; fragments never deleted; accepted → withdrawn only | `KnowledgeBaseWriter`, SQLite trigger |
 | werdykt ≠ zaakceptowany ⇒ uzasadnienie ≠ ∅ | `ReviewerAgent._assess_external`, `record_verdict` |
 | Course material: accept/reject only; reject only for "brak związku" / "nieczytelny" | `ReviewerAgent._assess_course` |
 | 0 ≤ licznikPrób ≤ 3; counts only external non-accepted verdicts; rejected materials never resent; point request stops at first acceptance | `ResearcherAgent.select_candidates()` (rejected materials) and `SupplementCycle` (the rest), used by both `ResearcherAgent.run_cycle()` and `ResearcherActor`; `Settings` refuses `MAX_ATTEMPTS` outside 1..3 |
-| Grounding: step/answer sources ⊆ accepted BWB fragments, ≠ ∅ | `TutorAgent` sets `sources` from the fragments it was given; withdrawn fragments filtered out |
-| Failed gap/question supplement does not end the session (D1) | `teacher_next`, `mentor` |
+| A material with a refuted calculation is not accepted | `ReviewerAgent._assess_external`; course materials are not checked (rule 7) |
+| Withdrawal is final: the same material is not accepted again | `ReviewerAgent.is_withdrawn()` |
+| Grounding: step/answer sources ⊆ accepted BWB fragments, ≠ ∅ | `TutorAgent` sets `sources` from the fragments it was given; withdrawn fragments filtered out, also when withdrawn while the model was writing (`TutorActor`) |
+| Failed gap/question supplement does not end the session (D1) | `TeachingPlan`, `mentor`, `TutorActor` |
 
 ## Implementation decisions not covered by the report (to confirm with the team)
 
@@ -86,7 +94,7 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    the student gets KomunikatLuki. Alternative: keep it open until the student ends the session.
 2. **Feedback after a control answer** is sent as an `inform` in the
    KontrolaZrozumienia conversation; the interaction model has no separate message for it.
-   The prototype does not send it yet: the Tutor keeps the decision to itself.
+   It goes from the Tutor to the student and answers nothing, so it has no `in-reply-to`.
 3. **Inconsistency reports** (ZgłoszenieNiespójności) bypass the session graph:
    AgentStudenta talks directly to the per-subject Reviewer (`cli.report_inconsistency`),
    which matches the asynchronous, cross-session nature of PRZEGLĄD.
@@ -102,11 +110,14 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    FIPA platform (e.g. SPADE) means turning each `handle_*` method into a behaviour.
    Since Week 1 the actor runtime exists in `orchestrator/`: each agent is an actor with
    a mailbox, a router delivers the `ACLMessage`s and a supervision tree restarts failed
-   actors. `python -m prototype` runs the TUT happy path on it with a stubbed LLM. The CLI
-   session (`agentic-tutor run`) still runs in-process through LangGraph; moving it onto
-   the runtime is Week 2 work.
-7. **Persistence of the session itself** uses an in-memory checkpointer; the
-   Supervisor-restart requirement (§9.1) needs a persistent saver (`langgraph-checkpoint-sqlite`).
+   actors. Since Week 2 all agents work on it in every path of a session
+   (`runtime.spawn_session()`), and `python -m prototype` runs the TUT happy path with a
+   stubbed LLM. The CLI session (`agentic-tutor run`) still runs in-process through LangGraph.
+7. **Persistence of the session itself.** The Nadzorca actor saves its state, the message it is
+   handling and the messages to send before each of these steps, and a restarted actor goes on
+   from there (§9.1). A message that crashes it twice ends the session neutrally. Going on in a
+   new process is not supported: the other agents would have lost their work, so
+   `spawn_session()` discards an old snapshot. The LangGraph session uses an in-memory checkpointer.
 8. **ProśbaOMateriały runs in the conversation of the ZlecenieUzupełnieniaBazy order.** The
    Researcher asks the student for the goal and materials with the order's
    `conversation-id` instead of opening its own conversation, which ties the request to the
@@ -123,6 +134,28 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    `failure` from the Reviewer, drops the material without raising licznikPrób (D3: an attempt
    ends with a verdict). Three such failures in a row, or a Reviewer that does not answer, end
    the cycle; `error` in WynikUzupełnienia names the cause.
+11. **A lasting technical failure ends the session neutrally, with the reason.** The report does not
+   describe it. A model call of the Diagnostyk or the Tutor is repeated twice; then the
+   Diagnostyk answers ZlecenieDiagnozy with `failure`, and the Tutor sends
+   ZgłoszenieOpanowaniaZakresu as `failure`. The latter deviates from the report, which allows
+   this protocol only without open gaps, but it is the only message from the Tutor to the
+   Nadzorca. Porażka stays reserved for the initial supplement (D1). In MUT only the
+   question fails (`failure` in Odpowiedź). To confirm with the team.
+12. **SymPy can only take an acceptance back.** The model copies up to five calculations of an
+   external material; one that is certainly false changes *zaakceptowany* into *wymaga
+   uzupełnienia*. Everything ambiguous is left to the model: identities without a calculation
+   (`(a+b)**2 = a**2+b**2`), notation (`e`, `i`, base of `log`, degrees), branches of roots and
+   rounding. An integral or a sum must also be refuted numerically, because some symbolic
+   results of SymPy are wrong. The text is never evaluated as Python code.
+13. **No answer in the interview means a gap.** When the student answered none of the questions
+   (or none were asked) and the model finds no gaps, the goal itself becomes the gap;
+   otherwise the session would end with sukces without a single step.
+14. **A question may overtake ZlecenieTrybuPytań**, as the student knows the mode first (10.4.2).
+   The Tutor keeps it until the order arrives.
+15. **A session that keeps crashing stops alone.** Each session, and each Reviewer, is an
+   independent node of the supervision tree: after too many restarts only that node is stopped.
+   A session is then reported to whoever started it; the next session of the subject starts a
+   new Reviewer.
 
 ## TODO
 
@@ -131,7 +164,8 @@ PPTX / HTML parsing (`tools/parsers.py`) and the web UI skeleton (`api/`, `web/`
 
 Still open:
 
-* Reviewer: calculation tool (Python + SymPy) to check derivations (§10.2).
 * Diagnostyk: use archival exam tasks from BWB as a diagnostic task bank.
+* Move the CLI session from LangGraph onto the actors.
+* MENTOR: memory of the conversation (each question is answered on its own).
 * Wire the agents to the WebSocket; the web UI (`web/`, §10.2) as an alternative AgentStudenta.
 * Move storage from SQLite to the PostgreSQL schema in `kb/` (repository exists, agents do not use it).

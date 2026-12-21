@@ -55,7 +55,7 @@ The page lets you upload course materials (TXT, MD, PDF, PPTX, HTML) and holds a
 chat — the agents are connected to it in Week 2. `cd web && npm run build` writes `web/dist`,
 which the backend then serves at http://127.0.0.1:8000/. Message protocol: [`web/README.md`](web/README.md).
 
-### Prototype (Week 1)
+### Prototype
 
 `uv run python -m prototype` runs one complete TUT session (Report B happy path) on the actor
 runtime, with a deterministic stand-in for the LLM and a scripted student. Every message is
@@ -106,15 +106,15 @@ src/agentic_tutor/
   ontology.py         domain types = resources of the environment model
   config.py           settings from env vars
   llm.py              LLM protocol + LangChain/OpenAI-compatible adapter
-  runtime.py          wires the agents of one session
+  runtime.py          wires the agents of one session, starts them as actors
   orchestrator/        actor runtime: mailboxes, message router, supervision tree
-  agents/             supervisor, researcher, reviewer, diagnostician, tutor
+  agents/             supervisor, researcher, reviewer, diagnostician, tutor (rules, and *_actor.py)
   graph/              LangGraph state + session graph (BPMN processes)
-  storage/            BWB + verdict registry (SQLite, append-only)
+  storage/            BWB + verdict registry (SQLite, append-only), session state of the Nadzorca
   kb/                 pgvector schema, SQL migrations, PostgreSQL repository
-  tools/              web search, PDF / PPTX / HTML parsers, chunking, embeddings
+  tools/              web search, PDF / PPTX / HTML parsers, chunking, embeddings, SymPy checks
   api/                FastAPI: health, file upload, WebSocket skeleton
-  prototype.py        Week 1 prototype: one TUT session on the actor runtime
+  prototype.py        one scripted TUT session on the actor runtime
   cli.py              AgentStudenta (terminal UI)
 web/                  React (Vite) app: file upload and chat skeleton
 tests/                fake LLM + scripted student; safety properties and full sessions

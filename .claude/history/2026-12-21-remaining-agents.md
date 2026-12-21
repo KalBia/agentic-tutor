@@ -140,10 +140,11 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
     must tell this `inform` from a question, and both tables of the choreography get a row (31 -> 32 messages).
   - Check: `tests/test_tutor_actor.py`: every branch above, the limit with "pogłębienie" only, grounding with a fragment
     withdrawn in the meantime, closing in each wait; `tests/test_session_flow.py` stays green.
-- [ ] **Stage 7: whole sessions and documentation.**
+- [x] **Stage 7: whole sessions and documentation.**
   - `runtime.py`: `spawn_session()` starts one supervision node per session and, outside of it, one Reviewer per subject.
-    A continued session gets the goal remembered for the subject (with a test). It discards an old snapshot with the same session id (resuming in a new process is out of scope). After ZamknięcieSesji
-    the node is stopped and its actors unregistered. The prototype uses it, with a session store in memory.
+    A continued session gets the goal remembered for the subject (with a test). It discards an old snapshot with the same
+    session id (resuming in a new process is out of scope). After ZamknięcieSesji the node is stopped and its actors
+    unregistered. The prototype uses it, with a session store in memory.
   - Bug 11, `orchestrator/supervision.py`: a session node that gives up is stopped and reported to whoever started the session.
     It is not restarted (its agents would have lost their work) and does not escalate to the root.
   - `tests/test_actor_sessions.py`: TUT with a gap to supplement, MUT, failed initial supplement, a student leaving, two
@@ -195,7 +196,19 @@ Made in the plan, after its review:
   the session closes; a test of mastery in the last allowed step. Rejected: a separate text for a gap whose supplement failed
   only in the Tutor. The Diagnostyk's uncovered gaps have a failed supplement behind them too, so for the student both are "no
   verified materials", in the LangGraph session as well. Also fixed an older unstable test (`test_orchestrator_actor.py`).
+- 2026-12-21, stage 7, by hand with Gemini on actors: a first try ended with connection errors (6 calls); both sessions still
+  closed properly. The second one worked (23 requests). TUT: 4 of 6 materials accepted (the wrong one and the one off topic
+  rejected), 2 questions, 2 gaps, 6 steps, one gap mastered and one announced after the step limit, sukces. MUT: an answer
+  with sources and a KomunikatLuki for a question off topic, neutralne. The texts made sense, except "2π" garbled three times
+  (known, see the lesson). 36 requests in the whole task, the failed ones included.
+- 2026-12-21, stage 7: done. Review: OK, three minor remarks, accepted: two sentences of the design document, a test of `retire()`
+  called twice, and the limits of a Reviewer that gave up, written down below.
 
 ## Left open
+- A message on which the Reviewer crashes is lost (older), so its sender waits for the verdict timeout (10 minutes). When the
+  Reviewer gives up altogether (4 crashes in 10 s), only the next session of the subject starts a new one.
+- A repeated step does not see the previous step or the student's answer, so the Tutor may repeat itself.
+- MENTOR has no memory of the conversation (out of scope).
+- To confirm with the team: decisions 2, 8, 9 and 11-15 in `docs/design.md`.
 - Withdrawing a fragment and writing the reason to the register are two transactions (older): an error between them leaves a
   withdrawn fragment without a reason.

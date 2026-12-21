@@ -35,13 +35,14 @@ What is real and what is stubbed
 The actors (``<session>`` is the session id, ``<subject>`` the subject)::
 
     root supervisor
-    ├── AgentStudenta-<session>   StudentActor      scripted student (STUDENT)
-    ├── Nadzorca-<session>        SupervisorActor   LOKAJ, owns SessionState
-    └── "agents" supervisor
-        ├── Researcher-<session>  ResearcherActor   BADACZ
-        ├── Reviewer-<subject>    ReviewerActor     RECENZENT
-        ├── Diagnostyk-<session>  DiagnosticianActor
-        └── Tutor-<session>       TutorActor        NAUCZYCIEL
+    ├── "recenzent-<subject>" supervisor
+    │   └── Reviewer-<subject>       ReviewerActor       RECENZENT
+    └── "sesja-<session>" supervisor, stopped after ZamknięcieSesji
+        ├── AgentStudenta-<session>  StudentActor        scripted student (STUDENT)
+        ├── Nadzorca-<session>       SupervisorActor     LOKAJ, owns SessionState
+        ├── Researcher-<session>     ResearcherActor     BADACZ
+        ├── Diagnostyk-<session>     DiagnosticianActor  DIAGNOSTYK
+        └── Tutor-<session>          TutorActor          NAUCZYCIEL
 
 How to run it
     From the repository root::
@@ -74,38 +75,29 @@ from agentic_tutor.acl import (
     GaiaProtocol,
     InteractionProtocol,
     Performative,
-    agent_name,
     new_conversation_id,
 )
 from agentic_tutor.agents.diagnostician import (
     AnswerAnalysis,
-    DiagnosticianAgent,
     GapItem,
     GapList,
     InterviewPlan,
 )
-from agentic_tutor.agents.diagnostician_actor import DiagnosticianActor
-from agentic_tutor.agents.researcher import ResearcherAgent
-from agentic_tutor.agents.researcher_actor import ResearcherActor
 from agentic_tutor.agents.reviewer import (
     CourseAssessment,
     ReviewAssessment,
-    ReviewerAgent,
 )
-from agentic_tutor.agents.reviewer_actor import ReviewerActor
-from agentic_tutor.agents.supervisor import SessionState, SupervisorAgent
-from agentic_tutor.agents.supervisor_actor import SupervisorActor
-from agentic_tutor.agents.tutor import DecisionDraft, StepDraft, TutorAgent
-from agentic_tutor.agents.tutor_actor import TutorActor
+from agentic_tutor.agents.supervisor import SessionState
+from agentic_tutor.agents.tutor import DecisionDraft, StepDraft
 from agentic_tutor.config import Settings
 from agentic_tutor.ontology import (
-    LearningGoal,
     Material,
     Termination,
 )
 from agentic_tutor.orchestrator import DeadLetter, MessageRecord, MessageRouter
 from agentic_tutor.orchestrator.actor import Actor
 from agentic_tutor.orchestrator.supervision import ActorSystem
+from agentic_tutor.runtime import build_session_agents, spawn_session
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
 from agentic_tutor.storage.sessions import SessionStore
 from agentic_tutor.tools.documents import load_course_materials
@@ -253,49 +245,6 @@ class StudentScript:
     control_answer: str = "To współczynnik a_{-1} rozwinięcia w szereg Laurenta wokół z_0."
 
 
-@dataclass(frozen=True)
-class Cast:
-    """The agents of one session and their instance names (agent model, section 8)."""
-
-    session_id: str
-    subject: str
-
-    @property
-    def student(self) -> str:
-        return agent_name(AgentType.STUDENT, self.session_id)
-
-    @property
-    def supervisor(self) -> str:
-        return agent_name(AgentType.SUPERVISOR, self.session_id)
-
-    @property
-    def researcher(self) -> str:
-        return agent_name(AgentType.RESEARCHER, self.session_id)
-
-    @property
-    def reviewer(self) -> str:
-        return agent_name(AgentType.REVIEWER, self.subject.replace(" ", "_"))
-
-    @property
-    def diagnostician(self) -> str:
-        return agent_name(AgentType.DIAGNOSTICIAN, self.session_id)
-
-    @property
-    def tutor(self) -> str:
-        return agent_name(AgentType.TUTOR, self.session_id)
-
-    @property
-    def names(self) -> list[str]:
-        return [
-            self.student,
-            self.supervisor,
-            self.researcher,
-            self.reviewer,
-            self.diagnostician,
-            self.tutor,
-        ]
-
-
 NO_PAUSES = (0.0, 0.0)
 """The stub gives the same answer every time, so there is nothing to wait for between retries."""
 
@@ -319,9 +268,12 @@ class BestCatalogHit:
 class StudentActor(Actor):
     """AgentStudenta as a scripted driver: opens the session and answers what it is asked."""
 
-    def __init__(self, name: str, router: MessageRouter, cast: Cast, script: StudentScript) -> None:
+    def __init__(
+        self, name: str, router: MessageRouter, supervisor: str, session_id: str, script: StudentScript
+    ) -> None:
         super().__init__(name, router)
-        self.cast = cast
+        self.supervisor = supervisor
+        self.session_id = session_id
         self.script = script
         self.interview_answers = list(script.interview_answers)
         self.agreement: ACLMessage | None = None
@@ -334,14 +286,14 @@ class StudentActor(Actor):
         # StartSesji (request). The conversation stays open for the whole session and
         # is closed by ZamknięcieSesji (11.1).
         self.tell(
-            self.cast.supervisor,
+            self.supervisor,
             ACLMessage(
                 performative=Performative.REQUEST,
                 sender=self.name,
-                receiver=self.cast.supervisor,
+                receiver=self.supervisor,
                 protocol=InteractionProtocol.FIPA_REQUEST,
                 gaia_protocol=G.START_SESJI,
-                conversation_id=new_conversation_id(self.cast.session_id, "sesja"),
+                conversation_id=new_conversation_id(self.session_id, "sesja"),
                 content={"new_session": True},
             ),
         )
@@ -689,17 +641,6 @@ def _table(records: list[MessageRecord]) -> str:
     return "\n".join(lines)
 
 
-async def _drain(system: ActorSystem, names: list[str]) -> None:
-    """Let every actor process what is still in its mailbox (the closing messages)."""
-    for _ in range(1000):
-        sizes = [system.instance(name).mailbox.size for name in names if system.instance(name)]
-        if not any(sizes):
-            break
-        await asyncio.sleep(0)
-    for _ in range(5):  # handlers of the last messages run to completion
-        await asyncio.sleep(0)
-
-
 async def run(
     *,
     out: TextIO | None = None,
@@ -719,8 +660,6 @@ async def run(
     """
     out = sys.stdout if out is None else out
     stub = stub if stub is not None else StubLLM()
-    cast = Cast(session_id, subject)
-    settings = Settings()
     script = StudentScript(
         materials=[m.model_dump(mode="json") for m in load_course_materials([LECTURE])]
     )
@@ -729,79 +668,26 @@ async def run(
 
     with no_real_llm() as foreign:
         async with ActorSystem() as system:
-            finished: asyncio.Future[SessionState] = asyncio.get_running_loop().create_future()
-            supervisor = SupervisorAgent(session_id)
-            researcher = ResearcherAgent(session_id, stub, BestCatalogHit(StaticCatalogSearch()), kb)
-            reviewer = ReviewerAgent(subject, stub, kb)
-            diagnostician = DiagnosticianAgent(
-                session_id,
-                stub,
-                kb,
-                max_questions=settings.max_interview_questions,
-                max_gaps=settings.max_gaps,
-                coverage_min_score=settings.coverage_min_score,
-            )
-            tutor = TutorAgent(session_id, stub, kb, coverage_min_score=settings.coverage_min_score)
-
             if not quiet:
                 system.router.subscribe(lambda record: _print_message(out, record, exchange_of))
-            agents = system.add_supervisor("agents")
-            goal = LearningGoal(subject=subject)
-            agents.spawn(
-                cast.researcher,
-                ResearcherActor,
-                researcher,
-                student=cast.student,
-                reviewer=cast.reviewer,
-                goal=goal,
+            agents = build_session_agents(
+                session_id,
+                subject,
+                settings=Settings(),
+                kb=kb,
+                llm=stub,
+                search=BestCatalogHit(StaticCatalogSearch()),
             )
-            agents.spawn(cast.reviewer, ReviewerActor, reviewer)
-            agents.spawn(
-                cast.diagnostician,
-                DiagnosticianActor,
-                diagnostician,
-                subject=subject,
-                student=cast.student,
-                researcher=cast.researcher,
-                tutor=cast.tutor,
-                goal=goal,
-                pauses=NO_PAUSES,
-            )
-            agents.spawn(
-                cast.tutor,
-                TutorActor,
-                tutor,
-                subject=subject,
-                student=cast.student,
-                researcher=cast.researcher,
-                supervisor=cast.supervisor,
-                max_steps=settings.max_steps_per_gap,
-                pauses=NO_PAUSES,
-            )
-            system.spawn(
-                cast.supervisor,
-                SupervisorActor,
-                supervisor,
-                subject=subject,
-                student=cast.student,
-                researcher=cast.researcher,
-                diagnostician=cast.diagnostician,
-                tutor=cast.tutor,
-                store=SessionStore(),
-                on_closed=lambda state: finished.done() or finished.set_result(state),
-            )
-            system.spawn(cast.student, StudentActor, cast, script)  # its startup opens the session
-
-            # The session ends with ZamknięcieSesji. The run also ends when the supervision
-            # tree gives up, or after ``timeout`` (a session that stalled).
-            gave_up = asyncio.ensure_future(system.wait())
-            await asyncio.wait({finished, gave_up}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-            state = finished.result() if finished.done() else None
-            await _drain(system, cast.names)
+            session = spawn_session(system, agents, SessionStore(), pauses=NO_PAUSES)
+            # Its startup opens the session.
+            session.node.spawn(agents.student_name, StudentActor, agents.supervisor.name, session_id, script)
+            try:
+                state = await asyncio.wait_for(session.wait(), timeout)
+            except TimeoutError:  # a session that stalled
+                state = None
             records = system.message_log.records()
             dead_letters = list(system.dead_letters)
             fragments = kb.count(subject)
-        await asyncio.gather(gave_up, return_exceptions=True)  # done: the system has stopped
 
     result = PrototypeRun(
         criteria=[
