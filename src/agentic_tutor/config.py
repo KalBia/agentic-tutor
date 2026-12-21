@@ -73,6 +73,8 @@ class Settings:
             raise ValueError(
                 f"SEARCH_PROVIDER={self.search_provider!r} is unknown — use one of {sorted(SEARCH_PROVIDERS)}"
             )
+        if not 1 <= self.max_attempts <= 3:
+            raise ValueError("MAX_ATTEMPTS must be 1, 2 or 3 (Report B: 0 ≤ licznikPrób ≤ 3)")
         if not 0 <= self.chunk_overlap < self.chunk_max_chars:
             raise ValueError("CHUNK_OVERLAP must satisfy 0 <= CHUNK_OVERLAP < CHUNK_MAX_CHARS")
         if self.embeddings_batch_size <= 0 or self.embeddings_hashing_dim <= 0:

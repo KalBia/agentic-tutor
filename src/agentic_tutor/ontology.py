@@ -141,6 +141,7 @@ class SupplementResult(BaseModel):
     new_fragment_ids: list[str] = Field(default_factory=list)
     attempts: int = 0  # final value of licznikPrób
     verdicts: list[Verdict] = Field(default_factory=list)
+    error: str | None = None  # type of the last technical failure in the cycle, if there was one
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ Liveness:
            . (PrzekazanieMateriałów . Werdykt . [ProwadzenieLicznikaPrób . [PoprawaMateriału]])*
            . WynikUzupełnienia
 
-Safety (enforced in :meth:`ResearcherAgent.run_cycle`):
+Safety (enforced in :class:`SupplementCycle`):
   * 0 ≤ licznikPrób ≤ 3; a new order/request resets it to 0
   * PrzekazanieMateriałów only while licznikPrób < 3
   * licznikPrób grows only after a verdict ≠ accepted for an *external* material
@@ -21,7 +21,12 @@ The cycle never writes to BWB — only the Reviewer does.
 
 from __future__ import annotations
 
+import logging
+import traceback
+from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -47,6 +52,10 @@ from agentic_tutor.ontology import (
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
 from agentic_tutor.tools.search import MaterialSearch
 
+logger = logging.getLogger(__name__)
+
+MAX_FAILURES_IN_A_ROW = 3
+
 REVISE_SYSTEM = """\
 You are the RESEARCHER of a tutoring system. The reviewer asked you to fix a
 study material. Rewrite it in Polish so that it addresses every remark of the
@@ -54,8 +63,77 @@ reviewer. Keep it concise, correct and focused on the topic. Do not invent
 sources; return only the improved material text."""
 
 
+def describe(error: BaseException) -> str:
+    """Type and place of an error, for the log. Without the message: the one of an API
+    error may quote the address or a part of the key."""
+    frames = traceback.extract_tb(error.__traceback__)[-3:]
+    places = [f"{Path(frame.filename).name}:{frame.lineno} {frame.name}" for frame in frames]
+    return " < ".join([type(error).__name__, *reversed(places)])
+
+
 class RevisedMaterial(BaseModel):
     content: str
+
+
+class SupplementCycle:
+    """State and rules of one CYKL, without any I/O.
+
+    The driver (:meth:`ResearcherAgent.run_cycle` or an actor) verifies what
+    :meth:`next_material` returns and reports back with :meth:`on_verdict` or
+    :meth:`on_failure`.
+    """
+
+    def __init__(self, request: SupplementRequest, candidates: Iterable[Material], *, max_attempts: int = 3):
+        self.request = request
+        self.max_attempts = max_attempts
+        self.attempts = 0  # licznikPrób
+        self.accepted_fragment_ids: list[str] = []
+        self.verdicts: list[Verdict] = []
+        self.error: str | None = None
+        self._candidates = deque(candidates)
+        self._failures_in_a_row = 0
+
+    def next_material(self) -> Material | None:
+        """„Kontynuować?”: the next material for PrzekazanieMateriałów, None at the end of the cycle."""
+        covered = self.request.is_point_request and bool(self.accepted_fragment_ids)
+        if covered or self.attempts >= self.max_attempts or self._failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
+            return None
+        return self._candidates.popleft() if self._candidates else None
+
+    def on_verdict(self, material: Material, verdict: Verdict) -> bool:
+        """Record a Werdykt; True when the material goes to PoprawaMateriału."""
+        self._failures_in_a_row = 0
+        self.verdicts.append(verdict)
+        if verdict.kind is VerdictKind.ACCEPTED:
+            self.accepted_fragment_ids += verdict.fragment_ids
+            return False
+        if material.source_type is not SourceType.EXTERNAL:
+            # Rule 7 allows no "wymaga uzupełnienia" here. Revising anyway could loop
+            # forever, because course materials do not raise licznikPrób.
+            return False
+        self.attempts += 1  # ProwadzenieLicznikaPrób
+        return verdict.kind is VerdictKind.NEEDS_REVISION and self.attempts < self.max_attempts
+
+    def on_revised(self, material: Material) -> None:
+        self._candidates.appendleft(material)
+
+    def on_failure(self, material: Material, error: BaseException) -> None:
+        """The verification or the revision could not be done: drop the material.
+
+        This is not an attempt (D3: an attempt ends with a verdict).
+        """
+        self._failures_in_a_row += 1
+        self.error = type(error).__name__
+        logger.warning("Material %s dropped, the cycle could not process it: %s", material.id, describe(error))
+
+    def result(self) -> SupplementResult:
+        return SupplementResult(
+            success=bool(self.accepted_fragment_ids),
+            new_fragment_ids=self.accepted_fragment_ids,
+            attempts=self.attempts,
+            verdicts=self.verdicts,
+            error=self.error,
+        )
 
 
 @dataclass
@@ -116,48 +194,31 @@ class ResearcherAgent:
         return CycleOutcome(reply=reply, exchanged=exchanged, result=result)
 
     def run_cycle(self, request: SupplementRequest) -> tuple[SupplementResult, list[ACLMessage]]:
+        if self.reviewer is None:
+            raise RuntimeError("run_cycle() calls the Reviewer object directly, but this Researcher has none")
         conversation_id = new_conversation_id(self.session_id, "weryf")
         exchanged: list[ACLMessage] = []
+        cycle = SupplementCycle(request, self.find_candidates(request), max_attempts=self.max_attempts)
 
-        attempts = 0  # ProwadzenieLicznikaPrób: reset for every order / request
-        candidates = self.find_candidates(request)  # PoszukiwanieMateriałów
-        accepted_fragment_ids: list[str] = []
-        verdicts = []
-
-        def done() -> bool:
-            if attempts >= self.max_attempts:
-                return True
-            return request.is_point_request and bool(accepted_fragment_ids)
-
-        while candidates and not done():
-            material = candidates.pop(0)
-            while True:
-                if self.reviewer is None:
-                    raise RuntimeError(
-                        "run_cycle() calls the Reviewer object directly; a message-driven Researcher "
-                        "sends material_message() and applies after_verdict() to the Werdykt instead"
-                    )
-                # PrzekazanieMateriałów (request) → Werdykt (inform)
-                out = self.material_message(material, request, conversation_id, self.reviewer.name)
+        while (material := cycle.next_material()) is not None:
+            # PrzekazanieMateriałów (request) → Werdykt (inform)
+            out = self.material_message(material, request, conversation_id, self.reviewer.name)
+            exchanged.append(out)
+            try:
                 reply = self.reviewer.handle_material(out)
-                exchanged += [out, reply]
                 verdict = verdict_from_reply(reply)
-                verdicts.append(verdict)
+            except Exception as error:  # noqa: BLE001 - any model or storage error: the verification was not done
+                exchanged.append(out.reply(Performative.FAILURE, gaia_protocol=GaiaProtocol.WERDYKT))
+                cycle.on_failure(material, error)
+                continue
+            exchanged.append(reply)
+            if cycle.on_verdict(material, verdict):
+                try:
+                    cycle.on_revised(self.revise(material, verdict.justification))
+                except Exception as error:  # noqa: BLE001 - see above
+                    cycle.on_failure(material, error)
 
-                if verdict.kind is VerdictKind.ACCEPTED:
-                    accepted_fragment_ids += verdict.fragment_ids
-                    break
-                material, attempts = self.after_verdict(verdict, material, attempts)
-                if material is None:
-                    break  # rejected (or out of attempts): go to the next candidate
-
-        result = SupplementResult(
-            success=bool(accepted_fragment_ids),
-            new_fragment_ids=accepted_fragment_ids,
-            attempts=attempts,
-            verdicts=verdicts,
-        )
-        return result, exchanged
+        return cycle.result(), exchanged
 
     def material_message(
         self, material: Material, request: SupplementRequest, conversation_id: str, reviewer: str
@@ -186,7 +247,7 @@ class ResearcherAgent:
         if material.source_type is SourceType.EXTERNAL:
             attempts += 1  # ProwadzenieLicznikaPrób
         if verdict.kind is VerdictKind.NEEDS_REVISION and attempts < self.max_attempts:
-            return self._revise(material, verdict.justification), attempts  # PoprawaMateriału
+            return self.revise(material, verdict.justification), attempts  # PoprawaMateriału
         return None, attempts
 
     def find_candidates(self, request: SupplementRequest) -> list[Material]:
@@ -202,7 +263,8 @@ class ResearcherAgent:
             if m.id not in rejected and not self.kb.has_source(request.subject, m.source)
         ]
 
-    def _revise(self, material: Material, remarks: str) -> Material:
+    def revise(self, material: Material, remarks: str) -> Material:
+        """PoprawaMateriału."""
         revised = self.llm.ask_structured(
             REVISE_SYSTEM,
             f"Reviewer remarks:\n{remarks}\n\nMaterial ({material.source}):\n{material.content}",

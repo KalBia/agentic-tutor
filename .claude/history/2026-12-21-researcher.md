@@ -32,7 +32,7 @@ are never matched, blocking search and model calls on the event loop, a second c
   materials in later requests.
 
 ## Plan
-- [ ] **Stage 1: shared cycle state and error handling (bug 3).**
+- [x] **Stage 1: shared cycle state and error handling (bug 3).**
   - `agents/researcher.py`: a `SupplementCycle` class without I/O: candidates, licznikPrób, accepted fragments,
     verdicts, technical failures. It answers "Kontynuować?" (`next_material()`), takes a verdict (`on_verdict()`,
     which says whether PoprawaMateriału is needed), a revised material or a failed verification / revision, and
@@ -110,6 +110,9 @@ are never matched, blocking search and model calls on the event loop, a second c
   covered goal. "A known fragment must be among the covering ones" filtered out none of the ten goals tried, and "no
   external candidate rejected in this cycle" would bring bug 1 back, because a web search usually returns a new
   irrelevant page.
+- 2026-12-21, stage 1: done. Review: the warning hid the cause of a failure; it now names the place of the error, still
+  without its message. The review also found an older bug: a malformed URL in the search results (`httpx.InvalidURL`)
+  aborts the cycle. Moved to stage 2.
 
 ## Left open
 - `week2` must not be pushed yet and this branch contains its commit, so `feat/researcher` stays local until the
