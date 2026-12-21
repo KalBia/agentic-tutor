@@ -24,11 +24,9 @@ The cycle never writes to BWB — only the Reviewer does.
 from __future__ import annotations
 
 import logging
-import traceback
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -43,7 +41,7 @@ from agentic_tutor.acl import (
 )
 from agentic_tutor.agents.reviewer import ReviewerAgent, verdict_from_reply
 from agentic_tutor.config import Settings
-from agentic_tutor.llm import LLM
+from agentic_tutor.llm import LLM, describe
 from agentic_tutor.ontology import (
     Material,
     SourceType,
@@ -66,14 +64,6 @@ You are the RESEARCHER of a tutoring system. The reviewer asked you to fix a
 study material. Rewrite it in Polish so that it addresses every remark of the
 reviewer. Keep it concise, correct and focused on the topic. Do not invent
 sources; return only the improved material text."""
-
-
-def describe(error: BaseException) -> str:
-    """Type and place of an error, for the log. Without the message: the one of an API
-    error may quote the address or a part of the key."""
-    frames = traceback.extract_tb(error.__traceback__)[-3:]
-    places = [f"{Path(frame.filename).name}:{frame.lineno} {frame.name}" for frame in frames]
-    return " < ".join([type(error).__name__, *reversed(places)])
 
 
 class RevisedMaterial(BaseModel):

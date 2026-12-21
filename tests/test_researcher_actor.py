@@ -14,7 +14,14 @@ from agentic_tutor.acl import ACLMessage, InteractionProtocol, Performative
 from agentic_tutor.acl import GaiaProtocol as G
 from agentic_tutor.agents.researcher import ResearcherAgent
 from agentic_tutor.agents.researcher_actor import ResearcherActor
-from agentic_tutor.ontology import Fragment, Material, SourceType, Verdict, VerdictKind
+from agentic_tutor.ontology import (
+    Fragment,
+    LearningGoal,
+    Material,
+    SourceType,
+    Verdict,
+    VerdictKind,
+)
 from agentic_tutor.orchestrator import Actor, ActorSystem
 from agentic_tutor.storage.knowledge_base import KnowledgeBaseWriter
 
@@ -108,10 +115,11 @@ class Session:
 @pytest.fixture
 def session(kb):
     @asynccontextmanager
-    async def start(*, reviewer=(), student=(), search=None, llm=None, max_attempts=3, **options):
+    async def start(*, reviewer=(), student=(), search=None, llm=None, max_attempts=3, learning_goal=None, **options):
         agent = ResearcherAgent("s1", llm or FakeLLM(), search or Search(4), kb, max_attempts=max_attempts)
         async with ActorSystem() as system:
-            system.spawn(RESEARCHER, ResearcherActor, agent, student=STUDENT, reviewer=REVIEWER, **options)
+            system.spawn(RESEARCHER, ResearcherActor, agent, student=STUDENT, reviewer=REVIEWER,
+                         goal=learning_goal or LearningGoal(subject=SUBJECT), **options)
             yield Session(
                 system,
                 system.spawn(REVIEWER, Scripted, reviewer) if reviewer is not None else None,
@@ -193,6 +201,28 @@ async def test_refusing_student_ends_the_order(session):
         s.order()
         assert (await s.result()).performative is P.FAILURE
         assert not s.reviewer.received
+
+
+async def test_goal_belongs_to_the_session_not_to_the_subject(session, kb):
+    mine = LearningGoal(subject=SUBJECT)
+    async with session(student=[goal("residua")], reviewer=[verdict(ACCEPT)] * 5, learning_goal=mine) as s:
+        s.order()
+        s.send(G.ZADANIE_UZUPELNIENIA, {"subject": SUBJECT, "topic": "biegun"})  # the Tutor knows no goal
+        await s.answers(4)
+        kb.remember_goal(SUBJECT, "szeregi Fouriera")  # another session of the subject
+        assert mine.text == "residua"
+        assert s.reviewer.received[-1].content["goal"] == "residua"
+
+
+async def test_repeated_order_is_done_once(session):
+    async with session(student=[goal()], reviewer=[verdict(ACCEPT)] * 5) as s:
+        order = s.order()
+        await s.result()
+        s.system.router.send(order)
+        s.request()  # handled after the repeat
+        answers = await s.answers(4)
+        assert [m.gaia_protocol for m in answers[2:]] == [G.ZADANIE_UZUPELNIENIA, G.WYNIK_UZUPELNIENIA]
+        assert len(s.student.received) == 1
 
 
 async def test_unreadable_materials_end_the_order(session):

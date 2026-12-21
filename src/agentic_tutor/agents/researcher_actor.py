@@ -2,34 +2,35 @@
 
 ZlecenieUzupełnieniaBazy and ŻądanieUzupełnienia are answered with ``agree`` and, after
 the supplement cycle, with WynikUzupełnienia. The rules of the cycle live in
-:class:`~agentic_tutor.agents.researcher.SupplementCycle`.
-
-The work runs in a task of its own instead of the message handler: an actor runs one
-handler at a time, so ZamknięcieSesji would otherwise wait until the cycle ends.
+:class:`~agentic_tutor.agents.researcher.SupplementCycle`, the handling of orders in
+:class:`~agentic_tutor.agents.session_actor.SessionActor`.
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable
 
-from agentic_tutor.acl import ACLMessage, Performative, new_conversation_id
+from agentic_tutor.acl import ACLMessage, new_conversation_id
 from agentic_tutor.agents.researcher import (
     SEARCH_LIMIT,
     WIDER_SEARCH_LIMIT,
     ResearcherAgent,
     SupplementCycle,
-    describe,
 )
 from agentic_tutor.agents.reviewer import verdict_from_reply
-from agentic_tutor.ontology import Material, SupplementRequest, SupplementResult, Verdict
+from agentic_tutor.agents.session_actor import SessionActor
+from agentic_tutor.ontology import (
+    LearningGoal,
+    Material,
+    SupplementRequest,
+    SupplementResult,
+    Verdict,
+)
 from agentic_tutor.orchestrator import (
-    Actor,
     ActorStoppedError,
     AskTimeoutError,
     AskUndeliverableError,
-    DeadLetterReason,
     MessageRouter,
 )
 
@@ -37,14 +38,8 @@ DEFAULT_VERDICT_TIMEOUT = 600.0
 """Seconds to wait for a Werdykt. One model call may take LLM_TIMEOUT (120 s) with a retry
 and a fallback, and the Reviewer is shared by all sessions of the subject."""
 
-logger = logging.getLogger(__name__)
 
-
-class NotDoneError(RuntimeError):
-    """The other agent answered with ``refuse`` or ``failure``."""
-
-
-class ResearcherActor(Actor):
+class ResearcherActor(SessionActor):
     def __init__(
         self,
         name: str,
@@ -53,16 +48,15 @@ class ResearcherActor(Actor):
         *,
         student: str,
         reviewer: str,
+        goal: LearningGoal,
         verdict_timeout: float = DEFAULT_VERDICT_TIMEOUT,
     ) -> None:
         super().__init__(name, router)
         self.agent = agent
         self.student = student
         self.reviewer = reviewer
+        self.goal = goal
         self.verdict_timeout = verdict_timeout
-        self.closing: ACLMessage | None = None
-        self._work: set[asyncio.Task[None]] = set()
-        self._one_cycle = asyncio.Lock()
 
     # -- messages ----------------------------------------------------------
 
@@ -71,7 +65,7 @@ class ResearcherActor(Actor):
         if not subject:
             self._refuse(order, "zlecenie nie wskazuje przedmiotu")
             return
-        self._start(order, lambda: self._initial_supplement(order, subject))
+        self._start(order, lambda: self._reporting(order, self._initial_supplement(order, subject)))
 
     async def on_zadanie_uzupelnienia(self, msg: ACLMessage) -> None:
         try:
@@ -80,11 +74,7 @@ class ResearcherActor(Actor):
             self._refuse(msg, "nieczytelna treść żądania")
             return
         request.initial = False  # whatever the content says, only the Nadzorca orders the initial supplement
-        self._start(msg, lambda: self._cycle(request))
-
-    async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:
-        self.closing = msg
-        self._cancel_work()
+        self._start(msg, lambda: self._reporting(msg, self._point_supplement(request)))
 
     async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
         """The Reviewer's ``agree``: the Werdykt is still to come."""
@@ -98,47 +88,28 @@ class ResearcherActor(Actor):
     async def on_przekazanie_celui_materialow(self, msg: ACLMessage) -> None:
         self._ignore_late(msg)
 
-    def shutdown(self) -> None:
-        self._cancel_work()
-
     # -- orders and requests -----------------------------------------------
 
-    def _start(self, order: ACLMessage, work: Callable[[], Awaitable[SupplementResult]]) -> None:
-        if self.closing is not None:
-            self._refuse(order, "sesja jest już zamknięta")
-            return
-        self._send(order.reply(Performative.AGREE))
-        task = asyncio.create_task(self._complete(order, work))
-        self._work.add(task)
-        task.add_done_callback(self._work.discard)
+    async def _reporting(self, order: ACLMessage, work: Awaitable[SupplementResult]) -> ACLMessage:
+        return self.agent.result_message(order, await work)
 
-    async def _complete(self, order: ACLMessage, work: Callable[[], Awaitable[SupplementResult]]) -> None:
-        """Do the work and close the conversation; the requester waits, so an error is an answer too."""
-        try:
-            async with self._one_cycle:
-                result = await work()
-        except (ActorStoppedError, asyncio.CancelledError) as stop:
-            # The cycle did not fail, so no WynikUzupełnienia. The runtime reports only messages
-            # whose handler was interrupted, and the handler of this one has already returned.
-            if self.closing is None:
-                self.router.dead_letter(order, DeadLetterReason.ACTOR_STOPPED)
-            if isinstance(stop, asyncio.CancelledError):
-                raise
-            return
-        except Exception as error:  # noqa: BLE001 - see the docstring
-            logger.warning("%s could not complete %s: %s", self.name, order.summary(), describe(error))
-            result = SupplementResult(success=False, error=type(error).__name__)
-        self._send(self.agent.result_message(order, result))
+    def _failed(self, order: ACLMessage, error: Exception) -> ACLMessage:
+        return self.agent.result_message(order, SupplementResult(success=False, error=type(error).__name__))
 
     async def _initial_supplement(self, order: ACLMessage, subject: str) -> SupplementResult:
         query = self.agent.materials_query(self.student, order.conversation_id)
-        answer = await self._final_answer(query, timeout=None)  # a person: no time limit
+        answer = await self._result_of(query)  # a person: no time limit
         goal = str(answer.content.get("goal") or "").strip() or subject
         materials = [Material.model_validate(m) for m in answer.content.get("materials") or []]
+        self.goal.description = goal
         self.agent.kb.remember_goal(subject, goal)
         return await self._cycle(
             SupplementRequest(subject=subject, goal=goal, topic=goal, initial=True, course_materials=materials)
         )
+
+    async def _point_supplement(self, request: SupplementRequest) -> SupplementResult:
+        request.goal = request.goal or self.goal.text  # known only after the initial order
+        return await self._cycle(request)
 
     # -- CYKL --------------------------------------------------------------
 
@@ -174,30 +145,4 @@ class ResearcherActor(Actor):
 
     async def _verify(self, material: Material, request: SupplementRequest, conversation_id: str) -> Verdict:
         message = self.agent.material_message(material, request, conversation_id, self.reviewer)
-        return verdict_from_reply(await self._final_answer(message, timeout=self.verdict_timeout))
-
-    # -- helpers -----------------------------------------------------------
-
-    async def _final_answer(self, msg: ACLMessage, *, timeout: float | None) -> ACLMessage:
-        """Ask and wait for the act that ends the exchange, whatever it is (``agree`` does not)."""
-        answer = await self.ask(
-            msg, timeout=timeout, accept=lambda reply: reply.performative is not Performative.AGREE
-        )
-        if answer.performative is not Performative.INFORM:
-            logger.warning("%s got no result: %s", self.name, answer.summary())
-            raise NotDoneError(answer.summary())
-        return answer
-
-    def _send(self, msg: ACLMessage) -> None:
-        self.tell(msg.receiver, msg)
-
-    def _refuse(self, msg: ACLMessage, reason: str) -> None:
-        logger.warning("%s refuses %s: %s", self.name, msg.summary(), reason)
-        self._send(msg.reply(Performative.REFUSE, {"reason": reason}))
-
-    def _ignore_late(self, msg: ACLMessage) -> None:
-        logger.info("%s ignores a late reply: %s", self.name, msg.summary())
-
-    def _cancel_work(self) -> None:
-        for task in self._work:
-            task.cancel()
+        return verdict_from_reply(await self._result_of(message, timeout=self.verdict_timeout))

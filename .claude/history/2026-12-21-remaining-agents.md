@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-21
 - **Branch:** `feat/agents` (from `week2`)
-- **Status:** planning
+- **Status:** in progress
 
 ## Summary
 The logic of the four agents mostly exists and works in the LangGraph session, but only the Researcher is a complete
@@ -40,7 +40,7 @@ Found during the plan review:
 In stages 2 and 4-6 the prototype switches to the new class and its own copy is deleted in the same commit, so the
 happy path checks every stage. Every stage: new tests checked by breaking the code on purpose, then the full suite and Ruff.
 
-- [ ] **Stage 1: base class and the goal of a session (bugs 6, 8, 9).**
+- [x] **Stage 1: base class and the goal of a session (bugs 6, 8, 9).**
   - New `agents/session_actor.py`: `SessionActor(Actor)` with what `ResearcherActor` has today: work in a task of its
     own, cancelled by ZamknięcieSesji and `shutdown()`; `closing`; waiting for the final act (`_final_answer`); refusing;
     ignoring late replies. An order or request whose `reply_with` was already handled is ignored (a restarted Nadzorca may
@@ -49,7 +49,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
     30 s (a parameter, 0 in tests; the limit is about 15 requests a minute) and then raises `ModelFailedError`. Used by the
     Diagnostyk and the Tutor. The Reviewer does not retry: the Researcher counts its failures, and three tries (each up to
     4 HTTP requests and 480 s) would exceed `verdict_timeout`.
-  - Cel nauki: a small `SessionGoal` object per session (environment resource, 10.2), passed to the Researcher (stores
+  - Cel nauki: one `LearningGoal` object per session (the class existed, unused) (environment resource, 10.2), passed to the Researcher (stores
     what the student sent) and the Diagnostyk (reads). It is created outside the actors, so it survives their restart; a
     continued session starts with the goal remembered for the subject. The Nadzorca and the Tutor do not get it, as
     their permissions say. `SupplementRequest.goal` becomes optional and the Researcher fills it in for a point request.
@@ -142,7 +142,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
     withdrawn in the meantime, closing in each wait; `tests/test_session_flow.py` stays green.
 - [ ] **Stage 7: whole sessions and documentation.**
   - `runtime.py`: `spawn_session()` starts one supervision node per session and, outside of it, one Reviewer per subject.
-    It discards an old snapshot with the same session id (resuming in a new process is out of scope). After ZamknięcieSesji
+    A continued session gets the goal remembered for the subject (with a test). It discards an old snapshot with the same session id (resuming in a new process is out of scope). After ZamknięcieSesji
     the node is stopped and its actors unregistered. The prototype uses it, with a session store in memory.
   - Bug 11, `orchestrator/supervision.py`: a session node that gives up is stopped and reported to whoever started the session.
     It is not restarted (its agents would have lost their work) and does not escalate to the root.
@@ -175,5 +175,7 @@ Made in the plan, after its review:
 - 2026-12-21, plan review: changes needed, 12 remarks and one older bug, all accepted. The most important: a restarted Nadzorca
   would lose the message it was handling and hang; SymPy would have refuted equations and conditional identities; one failing
   session stops the whole system.
+- 2026-12-21, stage 1: done. Review: OK, three minor remarks, all accepted: the goal of a point request is filled in when its
+  turn comes, orders without `reply_with` are not taken for repeats, the goal of a continued session is written into stage 7.
 
 ## Left open

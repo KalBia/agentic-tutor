@@ -46,10 +46,19 @@ class Termination(StrEnum):
 
 
 class LearningGoal(BaseModel):
-    """Cel nauki — topic and scope of the student's learning."""
+    """Cel nauki — topic and scope of the student's learning.
+
+    One object per session, shared by the Researcher, who stores what the student sent,
+    and the Diagnostyk. The goal remembered per subject cannot serve them, because another
+    session of the subject may replace it at any time.
+    """
 
     subject: str
-    description: str
+    description: str = ""
+
+    @property
+    def text(self) -> str:
+        return self.description or self.subject
 
 
 class SourceType(StrEnum):
@@ -121,7 +130,7 @@ class SupplementRequest(BaseModel):
     """Content of ZlecenieUzupełnieniaBazy (initial) or ŻądanieUzupełnienia (point)."""
 
     subject: str
-    goal: str
+    goal: str = ""  # empty from the Tutor, who may not read it; the Researcher fills it in
     topic: str
     initial: bool = False
     gap_id: str | None = None

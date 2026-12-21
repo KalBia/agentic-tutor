@@ -99,6 +99,7 @@ from agentic_tutor.ontology import (
     Gap,
     GapState,
     InterviewItem,
+    LearningGoal,
     LearningStep,
     Material,
     Mode,
@@ -543,17 +544,18 @@ class ReviewerActor(SessionActor):
 class DiagnosticianActor(SessionActor):
     """Diagnostyk: the interview, the gap list with BWB coverage, the hand-over to the Tutor."""
 
-    def __init__(self, name: str, router: MessageRouter, agent: DiagnosticianAgent, cast: Cast) -> None:
+    def __init__(self, name: str, router: MessageRouter, agent: DiagnosticianAgent, cast: Cast, goal: LearningGoal) -> None:
         super().__init__(name, router)
         self.agent = agent
         self.cast = cast
+        self.goal = goal
 
     async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # cancel of the order's conversation
         self.closing = msg
 
     async def on_zlecenie_diagnozy(self, order: ACLMessage) -> None:
         self.tell(order.sender, order.reply(Performative.AGREE))
-        goal = self.agent.kb.goal(self.cast.subject) or self.cast.subject
+        goal = self.goal.text
         questions = self.agent.prepare_interview(self.cast.subject, goal)  # PrzygotowanieWywiadu
         interview: list[InterviewItem] = []
         for number, question in enumerate(questions, start=1):
@@ -1065,11 +1067,17 @@ async def run(
             if not quiet:
                 system.router.subscribe(lambda record: _print_message(out, record, exchange_of))
             agents = system.add_supervisor("agents")
+            goal = LearningGoal(subject=subject)
             agents.spawn(
-                cast.researcher, ResearcherActor, researcher, student=cast.student, reviewer=cast.reviewer
+                cast.researcher,
+                ResearcherActor,
+                researcher,
+                student=cast.student,
+                reviewer=cast.reviewer,
+                goal=goal,
             )
             agents.spawn(cast.reviewer, ReviewerActor, reviewer)
-            agents.spawn(cast.diagnostician, DiagnosticianActor, diagnostician, cast)
+            agents.spawn(cast.diagnostician, DiagnosticianActor, diagnostician, cast, goal)
             agents.spawn(cast.tutor, TutorActor, tutor, cast, settings)
             system.spawn(cast.supervisor, SupervisorActor, supervisor, cast, finished)
             system.spawn(cast.student, StudentActor, cast, script)  # its startup opens the session
