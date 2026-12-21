@@ -5,3 +5,4 @@
 - [The model sometimes garbles symbols in formulas](garbled-gemini-symbols.md) - Unicode junk instead of "2π" from Gemini
 - [Do not parse shell commands, hook in where the decision is made](parsing-shell-commands.md) - the first `main` guard had a dozen gaps
 - [A script using `git` or `rm` must stop when its setup fails](temp-dir-scripts.md) - the hook test could have changed the real repo
+- [Break the code on purpose to check new tests](break-code-to-check-tests.md) - half of the deliberate breakages went unnoticed
