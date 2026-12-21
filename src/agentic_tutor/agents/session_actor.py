@@ -12,8 +12,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from agentic_tutor.acl import ACLMessage, Performative
+from agentic_tutor.acl import ACLMessage, GaiaProtocol, Performative
+from agentic_tutor.agents.common import supplement_message
 from agentic_tutor.llm import describe
+from agentic_tutor.ontology import SupplementRequest, SupplementResult
 from agentic_tutor.orchestrator import Actor, ActorStoppedError, DeadLetterReason, MessageRouter
 
 MODEL_RETRY_PAUSES = (10.0, 30.0)
@@ -130,15 +132,37 @@ class SessionActor(Actor):
             raise NotDoneError(answer.summary())
         return answer
 
+    async def _supplement(
+        self, researcher: str, request: SupplementRequest, session_id: str
+    ) -> SupplementResult:
+        """ŻądanieUzupełnienia . WynikUzupełnienia.
+
+        No time limit: the Researcher always answers, and a limit would turn a slow cycle into
+        a false "niepokryta". A ``refuse`` is not a failed supplement but an error.
+        """
+        answer = await self._final_act(supplement_message(self.name, researcher, request, session_id))
+        if answer.gaia_protocol is not GaiaProtocol.WYNIK_UZUPELNIENIA:
+            raise NotDoneError(answer.summary())
+        return SupplementResult.model_validate(answer.content)
+
+    async def handle(self, msg: ACLMessage) -> None:
+        """Replies no ``ask`` waits for: an ``agree``, or an answer after ZamknięcieSesji."""
+        if msg.in_reply_to is None:
+            await super().handle(msg)
+        elif msg.performative is not Performative.AGREE:
+            logger.info("%s ignores a late reply: %s", self.name, msg.summary())
+
     def _send(self, msg: ACLMessage) -> None:
         self.tell(msg.receiver, msg)
+
+    def _hand_over(self, msg: ACLMessage) -> None:
+        """Send a message nobody answers, but without which the session cannot go on."""
+        if not self.tell(msg.receiver, msg):
+            raise NotDoneError(f"not delivered: {msg.summary()}")
 
     def _refuse(self, msg: ACLMessage, reason: str) -> None:
         logger.warning("%s refuses %s: %s", self.name, msg.summary(), reason)
         self._send(msg.reply(Performative.REFUSE, {"reason": reason}))
-
-    def _ignore_late(self, msg: ACLMessage) -> None:
-        logger.info("%s ignores a late reply: %s", self.name, msg.summary())
 
     def _cancel_work(self) -> None:
         for task in self._work:

@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable, Iterable
 
 from agentic_tutor.acl import ACLMessage, GaiaProtocol, InteractionProtocol, Performative
-from agentic_tutor.orchestrator import Actor, ActorSystem
+from agentic_tutor.orchestrator import DEFAULT_ASK_TIMEOUT, Actor, ActorSystem
 
 
 def msg(
@@ -93,3 +93,16 @@ class SlowTool:
     def wait(self):
         self.started.set()
         self.released.append(self.release.wait(0.5))  # False: the event loop stood still meanwhile
+
+
+def record_time_limits(monkeypatch) -> dict[GaiaProtocol, float | None]:
+    """Fills with the time limit of every ``ask``, by the protocol of its message."""
+    limits: dict[GaiaProtocol, float | None] = {}
+    original = Actor.ask
+
+    async def ask(self, msg, timeout=DEFAULT_ASK_TIMEOUT, accept=None):
+        limits[msg.gaia_protocol] = timeout
+        return await original(self, msg, timeout, accept)
+
+    monkeypatch.setattr(Actor, "ask", ask)
+    return limits

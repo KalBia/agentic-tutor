@@ -304,7 +304,8 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
     # ------------------------------------------------------------- Diagnostyk
 
     def diagnostician_prepare(state: SessionGraphState) -> dict:
-        questions = diag.prepare_interview(agents.subject, state["goal"])
+        goal = state["goal"]
+        questions = diag.prepare_interview(goal, diag.interview_context(agents.subject, goal))
         return {"interview": [InterviewItem(question=q) for q in questions], "interview_index": 0}
 
     def diagnostician_interview(state: SessionGraphState) -> Command:
@@ -341,21 +342,10 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
             if not covering:
                 # Report uncovered gaps to the Researcher before teaching starts.
                 covering = supplement(state, diag.name, gap.topic, out, gap_id=gap.id)
-            if covering:
-                gap.fragment_ids = [f.id for f in covering]  # handed to the Tutor with the list
-            else:
-                gap.state = GapState.UNCOVERED  # AktualizacjaListyLuk
+            diag.update_gap(gap, [f.id for f in covering] or None)
 
         session: SessionState = state["session"].model_copy(deep=True)
-        handover = ACLMessage(
-            performative=Performative.INFORM,
-            sender=diag.name,
-            receiver=tut.name,
-            protocol=InteractionProtocol.SINGLE,
-            gaia_protocol=GaiaProtocol.PRZEKAZANIE_LISTY_LUK,
-            conversation_id=new_conversation_id(agents.session_id, "luki"),
-            content={"gaps": [g.model_dump(mode="json") for g in gaps]},
-        )
+        handover = diag.gap_list_message(tut.name, gaps)
         session.active_agents[tut.name] = None  # Tutor (TUT) is activated by the Diagnostician
         # The Diagnostician closes ZlecenieDiagnozy with a final inform (FIPA-Request).
         done = ACLMessage(

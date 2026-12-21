@@ -11,18 +11,28 @@ Safety:
   * żądanieUzupełnienia(l) ⇒ pokrycie(l, BWB) = ∅
   * l.stan = niepokryta ⇔ wynikUzupełnienia(l) = porażka
 
-The interview itself (one question per graph step) is driven by the session
-graph; this class holds the activities.
+The interview itself is driven by the session graph (one question per step) or by
+:class:`~agentic_tutor.agents.diagnostician_actor.DiagnosticianActor`; this class holds
+the activities. The ones that ask the model do not touch the knowledge base, so that
+they may run in a thread.
 """
 
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from agentic_tutor.acl import AgentType, agent_name
+from agentic_tutor.acl import (
+    ACLMessage,
+    AgentType,
+    GaiaProtocol,
+    InteractionProtocol,
+    Performative,
+    agent_name,
+    new_conversation_id,
+)
 from agentic_tutor.agents.common import format_fragments
 from agentic_tutor.llm import LLM
-from agentic_tutor.ontology import Fragment, Gap, InterviewItem
+from agentic_tutor.ontology import Fragment, Gap, GapState, InterviewItem
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
 
 INTERVIEW_SYSTEM = """\
@@ -74,10 +84,12 @@ class DiagnosticianAgent:
         self.max_gaps = max_gaps
         self.coverage_min_score = coverage_min_score
 
-    def prepare_interview(self, subject: str, goal: str) -> list[str]:  # PrzygotowanieWywiadu
+    def interview_context(self, subject: str, goal: str) -> list[Fragment]:
+        return [s.fragment for s in self.kb.search(subject, goal, limit=5)]
+
+    def prepare_interview(self, goal: str, context: list[Fragment]) -> list[str]:  # PrzygotowanieWywiadu
         if self.max_questions <= 0:
             return []
-        context = [s.fragment for s in self.kb.search(subject, goal, limit=5)]
         plan = self.llm.ask_structured(
             INTERVIEW_SYSTEM,
             f"Learning goal:\n{goal}\n\nKnowledge-base fragments:\n{format_fragments(context) or '(none)'}\n\n"
@@ -87,6 +99,8 @@ class DiagnosticianAgent:
         return [q.strip() for q in plan.questions if q.strip()][: self.max_questions]
 
     def analyze_answer(self, goal: str, item: InterviewItem) -> str:  # AnalizaOdpowiedzi
+        if not (item.answer or "").strip():
+            return "Brak odpowiedzi."
         return self.llm.ask_structured(
             ANALYSIS_SYSTEM,
             f"Learning goal:\n{goal}\n\nQuestion:\n{item.question}\n\nStudent answer:\n{item.answer}",
@@ -110,7 +124,31 @@ class DiagnosticianAgent:
             if key and key not in seen:
                 seen.add(key)
                 gaps.append(Gap(topic=item.topic.strip(), description=item.description))
+        if not gaps and not any((item.answer or "").strip() for item in interview):
+            # Nothing is known about the student, so "no gaps" is only the model's mistake, and
+            # the session would end with success without a single step.
+            gaps = [Gap(topic=goal)]
         return gaps[: self.max_gaps]
 
     def check_coverage(self, subject: str, gap: Gap) -> list[Fragment]:  # SprawdzeniePokryciaBWB
         return self.kb.coverage(subject, f"{gap.topic} {gap.description}", min_score=self.coverage_min_score)
+
+    @staticmethod
+    def update_gap(gap: Gap, covering: list[str] | None) -> None:  # AktualizacjaListyLuk
+        """Record the fragments that cover the gap; None after a failed supplement."""
+        if covering is None:
+            gap.state = GapState.UNCOVERED
+        else:
+            gap.fragment_ids = covering
+
+    def gap_list_message(self, tutor: str, gaps: list[Gap]) -> ACLMessage:
+        """PrzekazanieListyLuk (inform): one-way, it starts the NAUCZYCIEL role."""
+        return ACLMessage(
+            performative=Performative.INFORM,
+            sender=self.name,
+            receiver=tutor,
+            protocol=InteractionProtocol.SINGLE,
+            gaia_protocol=GaiaProtocol.PRZEKAZANIE_LISTY_LUK,
+            conversation_id=new_conversation_id(self.session_id, "luki"),
+            content={"gaps": [gap.model_dump(mode="json") for gap in gaps]},
+        )

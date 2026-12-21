@@ -112,7 +112,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
   - Check: `tests/test_supervisor_actor.py`: every path above, ZakończenieSesji in each phase and crossing with
     ZgłoszenieOpanowaniaZakresu, a crash *on* each kind of message (once and twice), between saving the termination and
     sending, and after a failed write.
-- [ ] **Stage 5: Diagnostyk (bugs 6-9).**
+- [x] **Stage 5: Diagnostyk (bugs 6-9).**
   - `agents/diagnostician.py`: separate knowledge base reads from model calls. No answered question and an empty gap list from
     the model give one gap, the goal itself (otherwise the session would "succeed" without teaching anything).
   - New `agents/diagnostician_actor.py`: ZlecenieDiagnozy: `agree`, interview without a time limit (a `refuse` counts as no
@@ -189,6 +189,8 @@ Made in the plan, after its review:
   numbers. Checked on 304 correct (none refuted) and 26 false equalities (all refuted).
 - 2026-12-21, stage 4: done. Review: changes needed, all accepted: `on_closed` was called again by every late message and an error
   in it could stop the whole system; a locked session file held up all the agents for 5 s.
+- 2026-12-21, stage 5: done. Review: changes needed (small), all accepted: no test protected waiting without a time limit, and a gap
+  list that does not reach the Tutor is now a `failure`, otherwise the Nadzorca would wait for ever.
 
 ## Left open
 - Withdrawing a fragment and writing the reason to the register are two transactions (older): an error between them leaves a

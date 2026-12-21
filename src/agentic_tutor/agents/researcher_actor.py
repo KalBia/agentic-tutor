@@ -76,18 +76,6 @@ class ResearcherActor(SessionActor):
         request.initial = False  # whatever the content says, only the Nadzorca orders the initial supplement
         self._start(msg, lambda: self._reporting(msg, self._point_supplement(request)))
 
-    async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
-        """The Reviewer's ``agree``: the Werdykt is still to come."""
-
-    async def on_prosba_o_materialy(self, msg: ACLMessage) -> None:
-        self._ignore_late(msg)  # refuse or failure after the session was closed
-
-    async def on_werdykt(self, msg: ACLMessage) -> None:
-        self._ignore_late(msg)
-
-    async def on_przekazanie_celui_materialow(self, msg: ACLMessage) -> None:
-        self._ignore_late(msg)
-
     # -- orders and requests -----------------------------------------------
 
     async def _reporting(self, order: ACLMessage, work: Awaitable[SupplementResult]) -> ACLMessage:

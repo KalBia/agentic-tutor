@@ -84,6 +84,7 @@ from agentic_tutor.agents.diagnostician import (
     GapList,
     InterviewPlan,
 )
+from agentic_tutor.agents.diagnostician_actor import DiagnosticianActor
 from agentic_tutor.agents.researcher import ResearcherAgent
 from agentic_tutor.agents.researcher_actor import ResearcherActor
 from agentic_tutor.agents.reviewer import (
@@ -100,7 +101,6 @@ from agentic_tutor.ontology import (
     Fragment,
     Gap,
     GapState,
-    InterviewItem,
     LearningGoal,
     LearningStep,
     Material,
@@ -300,6 +300,10 @@ class Cast:
         ]
 
 
+NO_PAUSES = (0.0, 0.0)
+"""The stub gives the same answer every time, so there is nothing to wait for between retries."""
+
+
 class BestCatalogHit:
     """The Researcher's search tool in the prototype: the single best catalog hit,
     so that one external material is verified (the session stays readable)."""
@@ -399,67 +403,6 @@ class StudentActor(SessionActor):
 
     async def on_komunikat_luki(self, msg: ACLMessage) -> None:
         self.gap_message = msg
-
-
-class DiagnosticianActor(SessionActor):
-    """Diagnostyk: the interview, the gap list with BWB coverage, the hand-over to the Tutor."""
-
-    def __init__(self, name: str, router: MessageRouter, agent: DiagnosticianAgent, cast: Cast, goal: LearningGoal) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-        self.goal = goal
-
-    async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # cancel of the order's conversation
-        self.closing = msg
-
-    async def on_zlecenie_diagnozy(self, order: ACLMessage) -> None:
-        self.tell(order.sender, order.reply(Performative.AGREE))
-        goal = self.goal.text
-        questions = self.agent.prepare_interview(self.cast.subject, goal)  # PrzygotowanieWywiadu
-        interview: list[InterviewItem] = []
-        for number, question in enumerate(questions, start=1):
-            query = ACLMessage(
-                performative=Performative.QUERY_REF,
-                sender=self.name,
-                receiver=self.cast.student,
-                protocol=InteractionProtocol.FIPA_QUERY,
-                gaia_protocol=G.WYWIAD_DIAGNOSTYCZNY,
-                conversation_id=f"{self.cast.session_id}-wywiad-{number}",
-                content={"question": question, "number": number, "of": len(questions)},
-            )
-            answer = await self.ask_exchange(query, G.WYWIAD_DIAGNOSTYCZNY)
-            item = InterviewItem(question=question, answer=str(answer.content["answer"]))
-            item.analysis = self.agent.analyze_answer(goal, item)  # AnalizaOdpowiedzi
-            interview.append(item)
-
-        gaps = self.agent.determine_gaps(goal, interview)  # UstalenieListyLuk
-        for gap in gaps:  # POKRYCIE+: every gap is checked against BWB before the hand-over
-            covering = self.agent.check_coverage(self.cast.subject, gap)  # SprawdzeniePokryciaBWB
-            if covering:
-                gap.fragment_ids = [fragment.id for fragment in covering]
-            else:  # a ŻądanieUzupełnienia is not part of the happy path
-                gap.state = GapState.UNCOVERED
-
-        # PrzekazanieListyLuk (inform): one-way, it starts the NAUCZYCIEL role.
-        self.tell(
-            self.cast.tutor,
-            ACLMessage(
-                performative=Performative.INFORM,
-                sender=self.name,
-                receiver=self.cast.tutor,
-                protocol=InteractionProtocol.SINGLE,
-                gaia_protocol=G.PRZEKAZANIE_LISTY_LUK,
-                conversation_id=new_conversation_id(self.cast.session_id, "luki"),
-                content={"gaps": [gap.model_dump(mode="json") for gap in gaps]},
-            ),
-        )
-        # The final inform closes ZlecenieDiagnozy (FIPA-Request) and tells the Nadzorca
-        # which agent the diagnosis activated, so that it gets ZamknięcieSesji.
-        done = order.reply(
-            Performative.INFORM, {"done": True, "gaps": len(gaps), "activated": [self.cast.tutor]}
-        )
-        self.tell(order.sender, done)
 
 
 class TutorActor(SessionActor):
@@ -937,7 +880,17 @@ async def run(
                 goal=goal,
             )
             agents.spawn(cast.reviewer, ReviewerActor, reviewer)
-            agents.spawn(cast.diagnostician, DiagnosticianActor, diagnostician, cast, goal)
+            agents.spawn(
+                cast.diagnostician,
+                DiagnosticianActor,
+                diagnostician,
+                subject=subject,
+                student=cast.student,
+                researcher=cast.researcher,
+                tutor=cast.tutor,
+                goal=goal,
+                pauses=NO_PAUSES,
+            )
             agents.spawn(cast.tutor, TutorActor, tutor, cast, settings)
             system.spawn(
                 cast.supervisor,
