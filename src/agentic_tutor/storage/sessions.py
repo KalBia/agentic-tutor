@@ -10,9 +10,6 @@ import logging
 import sqlite3
 from pathlib import Path
 
-FILE_NAME = "_sessions.sqlite"
-"""Name in the data directory. The file of a subject never starts with an underscore."""
-
 logger = logging.getLogger(__name__)
 
 
@@ -27,7 +24,7 @@ class SessionStore:
     def __init__(self, path: Path | str = ":memory:") -> None:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._snapshots: dict[str, str] = {}
+        self._snapshots: dict[str, str | None] = {}  # None: discarded
         # Writes happen on the event loop: a locked file must not stop all the agents for long.
         self._conn = sqlite3.connect(str(path), timeout=0.2, check_same_thread=False)
         with self._conn:
@@ -58,9 +55,17 @@ class SessionStore:
 
     def discard(self, session_id: str) -> None:
         """Forget a session, so that a new one may use its id."""
-        self._snapshots.pop(session_id, None)
-        with self._conn:
-            self._conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+        self._snapshots[session_id] = None
+        try:
+            with self._conn:
+                self._conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+        except sqlite3.Error as error:
+            logger.warning("Session %s could not be discarded: %s", session_id, type(error).__name__)
 
     def close(self) -> None:
         self._conn.close()
+
+
+def open_session_store(data_dir: Path) -> SessionStore:
+    """The file is next to those of the subjects, whose names never start with an underscore."""
+    return SessionStore(data_dir / "_sessions.sqlite")

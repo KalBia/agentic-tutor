@@ -41,7 +41,7 @@ from agentic_tutor.acl import (
 )
 from agentic_tutor.agents.reviewer import ReviewerAgent, verdict_from_reply
 from agentic_tutor.config import Settings
-from agentic_tutor.llm import LLM, describe
+from agentic_tutor.llm import LLM, describe, error_name
 from agentic_tutor.ontology import (
     Material,
     SourceType,
@@ -88,18 +88,18 @@ class SupplementCycle:
         self.verdicts: list[Verdict] = []
         self.error: str | None = None
         self._candidates = deque(candidates)
-        self._failures_in_a_row = 0
+        self.failures_in_a_row = 0
 
     def next_material(self) -> Material | None:
         """„Kontynuować?”: the next material for PrzekazanieMateriałów, None at the end of the cycle."""
         covered = self.request.is_point_request and bool(self.accepted_fragment_ids)
-        if covered or self.attempts >= self.max_attempts or self._failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
+        if covered or self.attempts >= self.max_attempts or self.failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
             return None
         return self._candidates.popleft() if self._candidates else None
 
     def on_verdict(self, material: Material, verdict: Verdict) -> bool:
         """Record a Werdykt; True when the material goes to PoprawaMateriału."""
-        self._failures_in_a_row = 0
+        self.failures_in_a_row = 0
         self.verdicts.append(verdict)
         if verdict.kind is VerdictKind.ACCEPTED:
             self.accepted_fragment_ids += verdict.fragment_ids
@@ -119,8 +119,8 @@ class SupplementCycle:
 
         This is not an attempt (D3: an attempt ends with a verdict).
         """
-        self._failures_in_a_row += 1
-        self.error = type(error).__name__
+        self.failures_in_a_row += 1
+        self.error = error_name(error)
         logger.warning("Material %s dropped, the cycle could not process it: %s", material.id, describe(error))
 
     def result(self) -> SupplementResult:

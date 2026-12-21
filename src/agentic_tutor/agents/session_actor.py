@@ -14,7 +14,7 @@ from typing import TypeVar
 
 from agentic_tutor.acl import ACLMessage, GaiaProtocol, Performative
 from agentic_tutor.agents.common import supplement_message
-from agentic_tutor.llm import describe
+from agentic_tutor.llm import describe, error_name
 from agentic_tutor.ontology import SupplementRequest, SupplementResult
 from agentic_tutor.orchestrator import Actor, ActorStoppedError, DeadLetterReason, MessageRouter
 
@@ -28,11 +28,19 @@ T = TypeVar("T")
 
 
 class NotDoneError(RuntimeError):
-    """The other agent answered with ``refuse`` or ``failure``."""
+    """The other agent answered with ``refuse`` or ``failure``; ``cause`` is the error it named."""
+
+    def __init__(self, message: str, cause: str | None = None) -> None:
+        super().__init__(message)
+        self.cause = cause
 
 
 class ModelFailedError(RuntimeError):
-    """The model failed at every try."""
+    """The model failed at every try; ``cause`` is the type of the last error."""
+
+    def __init__(self, cause: str) -> None:
+        super().__init__(cause)
+        self.cause = cause
 
 
 async def call_model(call: Callable[..., T], *args: object, pauses: tuple[float, ...] = MODEL_RETRY_PAUSES) -> T:
@@ -114,7 +122,7 @@ class SessionActor(Actor):
 
     def _failed(self, order: ACLMessage, error: Exception) -> ACLMessage:
         """The answer to an order whose work raised ``error``."""
-        return order.reply(Performative.FAILURE, {"error": type(error).__name__})
+        return order.reply(Performative.FAILURE, {"error": error_name(error)})
 
     # -- messages ----------------------------------------------------------
 
@@ -129,7 +137,7 @@ class SessionActor(Actor):
         answer = await self._final_act(msg, timeout=timeout)
         if answer.performative is not Performative.INFORM:
             logger.warning("%s got no result: %s", self.name, answer.summary())
-            raise NotDoneError(answer.summary())
+            raise NotDoneError(answer.summary(), answer.content.get("error"))
         return answer
 
     async def _supplement(
@@ -138,12 +146,16 @@ class SessionActor(Actor):
         """ŻądanieUzupełnienia . WynikUzupełnienia.
 
         No time limit: the Researcher always answers, and a limit would turn a slow cycle into
-        a false "niepokryta". A ``refuse`` is not a failed supplement but an error.
+        a false "niepokryta". A ``refuse`` is not a failed supplement but an error, and so is a
+        cycle in which nothing could be verified: whether there are materials is not known.
         """
         answer = await self._final_act(supplement_message(self.name, researcher, request, session_id))
         if answer.gaia_protocol is not GaiaProtocol.WYNIK_UZUPELNIENIA:
             raise NotDoneError(answer.summary())
-        return SupplementResult.model_validate(answer.content)
+        result = SupplementResult.model_validate(answer.content)
+        if not result.success and result.error and not result.verdicts:
+            raise NotDoneError(answer.summary(), result.error)
+        return result
 
     async def handle(self, msg: ACLMessage) -> None:
         """Replies no ``ask`` waits for: an ``agree``, or an answer after ZamknięcieSesji."""

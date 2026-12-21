@@ -14,7 +14,7 @@ from agentic_tutor.acl import GaiaProtocol as G
 from agentic_tutor.agents.supervisor import SupervisorAgent
 from agentic_tutor.agents.supervisor_actor import SupervisorActor
 from agentic_tutor.orchestrator import ActorSystem
-from agentic_tutor.storage.sessions import SessionStore
+from agentic_tutor.storage.sessions import SessionStore, open_session_store
 
 pytestmark = pytest.mark.asyncio
 
@@ -406,11 +406,18 @@ async def test_failed_writes_do_not_open_a_closed_session_again(session):
 
 
 async def test_snapshot_survives_in_the_file_until_it_is_discarded(tmp_path):
-    path = tmp_path / "data" / "s.sqlite"
-    first = SessionStore(path)
+    first = open_session_store(tmp_path / "data")
     first.save("s1", "old")
     first.save("s1", "new")
-    second = SessionStore(path)
+    second = open_session_store(tmp_path / "data")
     assert (second.load("s1"), second.load("s2")) == ("new", None)
     first.discard("s1")
-    assert first.load("s1") is None and SessionStore(path).load("s1") is None
+    assert first.load("s1") is None and open_session_store(tmp_path / "data").load("s1") is None
+
+
+async def test_session_that_cannot_be_discarded_in_the_file_is_still_forgotten(tmp_path):
+    store = open_session_store(tmp_path)
+    store.save("s1", "old")
+    store.close()
+    store.discard("s1")
+    assert store.load("s1") is None

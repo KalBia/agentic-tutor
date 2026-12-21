@@ -305,6 +305,16 @@ async def test_fragments_that_do_not_answer_the_question_lead_to_a_supplement(le
         assert answer.content["answer"] == "Tak." and len(answer.content["sources"]) == 2
 
 
+async def test_model_is_not_asked_again_with_the_same_fragments(lesson, kb):
+    add(kb)
+    draft = AnswerDraft(answer="", answerable=False)
+    async with lesson(researcher=[supplement(kb)], AnswerDraft=lambda user: draft) as s:
+        s.open_questions()
+        s.ask("Czym są residua?")
+        (reply,) = await s.replies(1)
+        assert reply.gaia_protocol is G.KOMUNIKAT_LUKI and s.llm.count("AnswerDraft") == 1
+
+
 async def test_answer_from_a_fragment_withdrawn_in_the_meantime_is_not_sent(lesson, kb):
     bad = add(kb)
 

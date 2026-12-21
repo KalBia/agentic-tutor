@@ -11,7 +11,7 @@ from orchestrator_support import Scripted, SlowTool, act, assert_no_leaked_tasks
 
 from agentic_tutor.acl import ACLMessage, InteractionProtocol, Performative
 from agentic_tutor.acl import GaiaProtocol as G
-from agentic_tutor.agents.researcher import ResearcherAgent
+from agentic_tutor.agents.researcher import ResearcherAgent, RevisedMaterial
 from agentic_tutor.agents.researcher_actor import ResearcherActor
 from agentic_tutor.ontology import (
     Fragment,
@@ -95,6 +95,7 @@ class Session:
 def session(kb):
     @asynccontextmanager
     async def start(*, reviewer=(), student=(), search=None, llm=None, max_attempts=3, learning_goal=None, **options):
+        options = {"pauses": (0, 0), **options}
         agent = ResearcherAgent("s1", llm or FakeLLM(), search or Search(4), kb, max_attempts=max_attempts)
         async with ActorSystem() as system:
             system.spawn(RESEARCHER, ResearcherActor, agent, student=STUDENT, reviewer=REVIEWER,
@@ -330,3 +331,36 @@ async def test_stop_during_a_slow_tool_ends_the_cycle(session, what):
         assert [d.message.reply_with for d in s.system.dead_letters] == [order.reply_with]
         assert [m.performative for m in s.requester.received] == [P.AGREE]
         assert len(s.reviewer.received) == sent
+
+
+async def test_researcher_waits_after_a_failed_verification(session, monkeypatch):
+    """The model of the Reviewer is overloaded: the next material must not follow at once."""
+    pauses, sleep = [], asyncio.sleep
+
+    async def record(seconds):
+        if seconds >= 10:
+            pauses.append(seconds)
+        await sleep(0)
+
+    monkeypatch.setattr("agentic_tutor.agents.researcher_actor.asyncio.sleep", record)
+    failed = act(P.FAILURE)
+    async with session(reviewer=[failed, failed, verdict(ACCEPT)], pauses=(10, 30)) as s:
+        s.request()
+        assert (await s.result()).performative is P.INFORM
+    assert pauses == [10, 30]
+
+
+async def test_revision_is_tried_again(session):
+    tries = []
+
+    def revise(user):
+        tries.append(user)
+        if len(tries) < 3:
+            raise ConnectionError
+        return RevisedMaterial(content="Poprawiony")
+
+    llm = FakeLLM({"RevisedMaterial": revise})
+    async with session(reviewer=[verdict(REVISE), verdict(ACCEPT)], llm=llm) as s:
+        s.request()
+        await s.result()
+        assert s.reviewer.received[1].content["material"]["content"] == "Poprawiony"

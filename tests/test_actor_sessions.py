@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from contextlib import asynccontextmanager
 
 import pytest
@@ -12,6 +13,7 @@ from orchestrator_support import assert_no_leaked_tasks, wait_until
 from agentic_tutor.acl import ACLMessage, InteractionProtocol, Performative
 from agentic_tutor.acl import GaiaProtocol as G
 from agentic_tutor.agents.diagnostician import GapItem, GapList
+from agentic_tutor.agents.reviewer import ReviewAssessment, ReviewerAgent
 from agentic_tutor.agents.supervisor_actor import SupervisorActor
 from agentic_tutor.ontology import Fragment, Material, SourceType
 from agentic_tutor.orchestrator import Actor, ActorSystem
@@ -84,6 +86,28 @@ class Search:
                 source_type=SourceType.EXTERNAL,
             )
         ]
+
+
+class Pages(Search):
+    """Five different pages about anything."""
+
+    def search(self, subject, query, *, limit=5):
+        (page,) = super().search(subject, query)
+        return [page.model_copy(update={"id": f"m{i}", "source": f"{page.source}/{i}"}) for i in range(5)]
+
+
+class OnePage(Search):
+    """Finds the same page whatever is asked, but not before ``release`` is set."""
+
+    def __init__(self, topic):
+        super().__init__()
+        self.topic = topic
+        self.started, self.release = threading.Event(), threading.Event()
+
+    def search(self, subject, query, *, limit=5):
+        self.started.set()
+        self.release.wait(2)
+        return super().search(subject, self.topic)
 
 
 class Run:
@@ -187,6 +211,84 @@ async def test_lasting_model_failure_tells_the_student_why(run):
         session = r.start(llm=FakeLLM({"StepDraft": lambda user: 1 / 0}))
         assert (await ended(session)).termination.value == "neutralne"
         assert "techniczn" in session.student.received[-1].content["message"]
+
+
+def failing_reviewer(kb, times):
+    left = list(range(times))
+
+    def review(user):
+        if left:
+            left.pop()
+            raise ConnectionError
+        return ReviewAssessment(verdict="zaakceptowany", justification="")
+
+    return ReviewerAgent(SUBJECT, FakeLLM({"ReviewAssessment": review}), kb)
+
+
+async def test_gaps_that_could_not_be_verified_do_not_end_with_success(run, kb):
+    async with run() as r:
+        r.reviewer = failing_reviewer(kb, 99)
+        session = r.start(new=False, llm=FakeLLM({"GapList": gaps("szereg Laurenta")}))
+        assert (await ended(session)).termination.value == "neutralne"
+        assert session.student.got(G.KOMUNIKAT_LUKI) == []  # nobody knows that there are no materials
+        (result,) = r.messages(G.WYNIK_UZUPELNIENIA)
+        assert result.content["error"] == "ConnectionError"
+
+
+async def test_question_that_could_not_be_verified_fails_alone(run, kb):
+    async with run() as r:
+        r.reviewer = failing_reviewer(kb, 1)
+        session = r.start(new=False, mode="MUT", questions=["szereg Laurenta?", "biegun?"])
+        assert (await ended(session)).termination.value == "neutralne"
+        assert [m.performative for m in session.student.got(G.ODPOWIEDZ)] == [P.FAILURE, P.INFORM]
+
+
+async def test_short_failure_of_the_model_does_not_end_a_new_session(run, kb):
+    async with run() as r:
+        r.search, r.reviewer = Pages(), failing_reviewer(kb, 2)
+        assert (await ended(r.start())).termination.value == "sukces"
+
+
+@pytest.mark.parametrize("asks_for_it", ["diagnostician", "tutor", "mentor"])
+async def test_material_obtained_by_another_session_meanwhile_is_used(run, kb, asks_for_it):
+    mode = "MUT" if asks_for_it == "mentor" else "TUT"
+    topic = "szereg Laurenta"
+    async with run() as r:
+        held, free = OnePage(topic), OnePage(topic)
+        free.release.set()
+        r.search = held
+        if asks_for_it == "tutor":  # it must be covered during the diagnosis and not any more later
+            fragment = Fragment(subject=SUBJECT, content=topic, source="x", source_type=SourceType.EXTERNAL)
+            KnowledgeBaseWriter(kb).add_fragment(fragment)
+        slow = r.start("s2", new=False, mode=mode, questions=[topic], llm=FakeLLM({"GapList": gaps(topic)}))
+        if asks_for_it == "tutor":
+            prepare = slow.agents.tutor.fragments_for_gap
+
+            def lose_the_fragment(subject, gap):
+                if kb.get(fragment.id).status.value == "zaakceptowany":
+                    KnowledgeBaseWriter(kb).withdraw(fragment.id)
+                return prepare(subject, gap)
+
+            slow.agents.tutor.fragments_for_gap = lose_the_fragment
+        await wait_until(held.started.is_set)
+        r.search = free
+        await ended(r.start("s1", goal=topic, leave_at=G.WYBOR_TRYBU))
+        held.release.set()
+        await ended(slow)
+        assert len(slow.student.got(G.ODPOWIEDZ if mode == "MUT" else G.KROK_NAUKI)) == 1
+        assert slow.student.got(G.KOMUNIKAT_LUKI) == []
+        (result,) = r.messages(G.WYNIK_UZUPELNIENIA, P.FAILURE)  # the page was known by then
+        assert result.receiver == ("Diagnostyk-s2" if asks_for_it == "diagnostician" else "Tutor-s2")
+
+
+async def test_running_session_is_not_disturbed_by_a_second_start(run):
+    async with run() as r:
+        session = r.start(mode="MUT", questions=["residuach?"])
+        await wait_until(lambda: session.student.got(G.PROSBA_O_MATERIALY))
+        with pytest.raises(ValueError, match="already a child"):
+            spawn_session(r.system, session.agents, r.store)
+        assert r.store.load("s1") is not None
+        assert (await ended(session)).termination.value == "neutralne"
 
 
 async def test_continued_session_has_the_goal_remembered_for_the_subject(run, kb):

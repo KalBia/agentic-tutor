@@ -11,6 +11,7 @@ import logging
 from agentic_tutor.acl import ACLMessage, GaiaProtocol, Performative
 from agentic_tutor.agents.session_actor import MODEL_RETRY_PAUSES, SessionActor, call_model
 from agentic_tutor.agents.tutor import NO_ANSWER_REASON, TeachingPlan, TutorAgent
+from agentic_tutor.llm import error_name
 from agentic_tutor.ontology import Fragment, Gap, LearningStep, Mode, SupplementRequest
 from agentic_tutor.orchestrator import MessageRouter
 
@@ -82,7 +83,7 @@ class TutorActor(SessionActor):
             await self.on_pytanie(question)
 
     def _failed(self, order: ACLMessage, error: Exception) -> ACLMessage:
-        content = {"error": type(error).__name__}
+        content = {"error": error_name(error)}
         if order.gaia_protocol is GaiaProtocol.PYTANIE:
             # Not a KomunikatLuki, which would claim that a supplement has failed.
             return order.reply(Performative.FAILURE, content, gaia_protocol=GaiaProtocol.ODPOWIEDZ)
@@ -112,8 +113,10 @@ class TutorActor(SessionActor):
         if not fragments:
             request = SupplementRequest(subject=self.subject, topic=gap.topic, gap_id=gap.id)
             result = await self._supplement(self.researcher, request, self.agent.session_id)
-            gap.fragment_ids = result.new_fragment_ids if result.success else []
-            fragments = self.agent.fragments_for_gap(self.subject, gap) if result.success else []
+            gap.fragment_ids = result.new_fragment_ids
+            # Also after a failure: another session may have obtained the material (R8, D4), and
+            # the Researcher does not send a known one again.
+            fragments = self.agent.fragments_for_gap(self.subject, gap)
         return fragments
 
     async def _prepare_step(self, gap: Gap, fragments: list[Fragment]) -> LearningStep | None:
@@ -136,13 +139,18 @@ class TutorActor(SessionActor):
     async def _answer(self, msg: ACLMessage, question: str) -> ACLMessage:
         answer = await self._prepare_answer(question, [])
         if answer is None:
+            tried = self._fragment_ids(question, [])
             request = SupplementRequest(subject=self.subject, topic=question, question=question)
             result = await self._supplement(self.researcher, request, self.agent.session_id)
-            if result.success:
+            # New ones may come from another session too, see _covering().
+            if self._fragment_ids(question, result.new_fragment_ids) - tried:
                 answer = await self._prepare_answer(question, result.new_fragment_ids)
         if answer is None:
             return self.agent.gap_message(self.student, question, NO_ANSWER_REASON, question=msg)
         return self.agent.answer_message(msg, *answer)
+
+    def _fragment_ids(self, question: str, new: list[str]) -> set[str]:
+        return {fragment.id for fragment in self.agent.fragments_for(self.subject, question, new)}
 
     async def _prepare_answer(self, question: str, new: list[str]) -> tuple[str, list[str]] | None:
         """PrzygotowanieOdpowiedzi; None when BWB does not cover the question."""

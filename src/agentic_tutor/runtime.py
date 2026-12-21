@@ -134,8 +134,8 @@ def spawn_session(
     always starts anew: a snapshot left under its id by another process is discarded.
     """
     _spawn_reviewer(system, agents)
+    session = ActorSession(system, agents.session_id)  # raises when this session is running
     store.discard(agents.session_id)
-    session = ActorSession(system, agents.session_id)
     # Of a continued session. In a new one the student gives the goal to the Researcher.
     goal = LearningGoal(subject=agents.subject, description=agents.kb.goal(agents.subject) or "")
     names = {
@@ -150,6 +150,7 @@ def spawn_session(
         student=agents.student_name,
         reviewer=agents.reviewer.name,
         goal=goal,
+        pauses=pauses,
     )
     session.node.spawn(
         agents.diagnostician.name,

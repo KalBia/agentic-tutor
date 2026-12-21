@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-21
 - **Branch:** `feat/agents` (from `week2`)
-- **Status:** in progress
+- **Status:** done
 
 ## Summary
 The logic of the four agents mostly exists and works in the LangGraph session, but only the Researcher is a complete
@@ -203,8 +203,17 @@ Made in the plan, after its review:
   (known, see the lesson). 36 requests in the whole task, the failed ones included.
 - 2026-12-21, stage 7: done. Review: OK, three minor remarks, accepted: two sentences of the design document, a test of `retire()`
   called twice, and the limits of a Reviewer that gave up, written down below.
+- 2026-12-21, final review: changes needed, six remarks, all accepted. A supplement in which nothing could be verified is a
+  technical failure, not a gap; the Researcher waits after a failed verification and repeats a failed revision; the
+  Diagnostyk and the Tutor check the coverage again after a failed supplement, because a parallel session may have obtained the
+  material (R8); a second start of a running session no longer deletes its state. No second round: the fixes follow the
+  remarks and each has a test that fails without it.
+- 2026-12-21, closed. All tests pass on Python 3.12 and 3.14, except 35 `pg` tests skipped (no database, `kb/` not changed).
+  By request of the user the commits went to `week2` by rebase; `feat/agents` was not pushed.
 
 ## Left open
+- The LangGraph session has the older behaviour in two places: a technical failure of a supplement looks like a gap without
+  materials, and the Tutor's ŻądanieUzupełnienia carries the goal, which the Tutor may not read.
 - A message on which the Reviewer crashes is lost (older), so its sender waits for the verdict timeout (10 minutes). When the
   Reviewer gives up altogether (4 crashes in 10 s), only the next session of the subject starts a new one.
 - A repeated step does not see the previous step or the student's answer, so the Tutor may repeat itself.

@@ -82,4 +82,7 @@ class DiagnosticianActor(SessionActor):
             return
         request = SupplementRequest(subject=self.subject, goal=goal, topic=gap.topic, gap_id=gap.id)
         result = await self._supplement(self.researcher, request, self.agent.session_id)
-        self.agent.update_gap(gap, result.new_fragment_ids if result.success else None)
+        # After a failure too: another session may have obtained the material meanwhile (R8, D4),
+        # and the Researcher does not send a known one again.
+        found = result.new_fragment_ids or [f.id for f in self.agent.check_coverage(self.subject, gap)]
+        self.agent.update_gap(gap, found or None)

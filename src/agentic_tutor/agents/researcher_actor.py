@@ -19,7 +19,8 @@ from agentic_tutor.agents.researcher import (
     SupplementCycle,
 )
 from agentic_tutor.agents.reviewer import verdict_from_reply
-from agentic_tutor.agents.session_actor import SessionActor
+from agentic_tutor.agents.session_actor import MODEL_RETRY_PAUSES, SessionActor, call_model
+from agentic_tutor.llm import error_name
 from agentic_tutor.ontology import (
     LearningGoal,
     Material,
@@ -50,6 +51,7 @@ class ResearcherActor(SessionActor):
         reviewer: str,
         goal: LearningGoal,
         verdict_timeout: float = DEFAULT_VERDICT_TIMEOUT,
+        pauses: tuple[float, ...] = MODEL_RETRY_PAUSES,
     ) -> None:
         super().__init__(name, router)
         self.agent = agent
@@ -57,6 +59,7 @@ class ResearcherActor(SessionActor):
         self.reviewer = reviewer
         self.goal = goal
         self.verdict_timeout = verdict_timeout
+        self.pauses = pauses
 
     # -- messages ----------------------------------------------------------
 
@@ -82,7 +85,7 @@ class ResearcherActor(SessionActor):
         return self.agent.result_message(order, await work)
 
     def _failed(self, order: ACLMessage, error: Exception) -> ACLMessage:
-        return self.agent.result_message(order, SupplementResult(success=False, error=type(error).__name__))
+        return self.agent.result_message(order, SupplementResult(success=False, error=error_name(error)))
 
     async def _initial_supplement(self, order: ACLMessage, subject: str) -> SupplementResult:
         query = self.agent.materials_query(self.student, order.conversation_id)
@@ -107,10 +110,16 @@ class ResearcherActor(SessionActor):
         candidates = await self._find_candidates(request)
         cycle = SupplementCycle(request, candidates, max_attempts=self.agent.max_attempts)
         while (material := cycle.next_material()) is not None:
+            if cycle.failures_in_a_row and self.pauses:
+                # The Reviewer does not retry (others wait for it), and three quick failures
+                # would end the cycle within a short overload of the model.
+                await asyncio.sleep(self.pauses[min(cycle.failures_in_a_row, len(self.pauses)) - 1])
             try:
                 verdict = await self._verify(material, request, conversation_id)
                 if cycle.on_verdict(material, verdict):
-                    revised = await asyncio.to_thread(self.agent.revise, material, verdict.justification)
+                    revised = await call_model(
+                        self.agent.revise, material, verdict.justification, pauses=self.pauses
+                    )
                     cycle.on_revised(revised)
             except ActorStoppedError:
                 raise

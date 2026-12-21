@@ -43,7 +43,7 @@ retries of model calls, closing).
   Tests assert the ordering against the choreography (Fig. 11).
 * The prototype's message log was checked message by message against chapters 5 and 11 of
   the report: [`prototype-verification.md`](prototype-verification.md) lists the open
-  points (one deviation, decision 8 below).
+  points (one deviation, decision 8 below, and one addition, decision 2).
 
 ## Actor runtime and infrastructure → `orchestrator/`, `kb/`, `tools/`, `api/`, `web/`
 
@@ -117,7 +117,9 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    handling and the messages to send before each of these steps, and a restarted actor goes on
    from there (§9.1). A message that crashes it twice ends the session neutrally. Going on in a
    new process is not supported: the other agents would have lost their work, so
-   `spawn_session()` discards an old snapshot. The LangGraph session uses an in-memory checkpointer.
+   `spawn_session()` discards an old snapshot. `open_session_store()` keeps the snapshots in
+   `TUTOR_DATA_DIR/_sessions.sqlite`; no entry point runs sessions on actors with it yet (the
+   prototype keeps them in memory). The LangGraph session uses an in-memory checkpointer.
 8. **ProśbaOMateriały runs in the conversation of the ZlecenieUzupełnieniaBazy order.** The
    Researcher asks the student for the goal and materials with the order's
    `conversation-id` instead of opening its own conversation, which ties the request to the
@@ -140,7 +142,9 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    ZgłoszenieOpanowaniaZakresu as `failure`. The latter deviates from the report, which allows
    this protocol only without open gaps, but it is the only message from the Tutor to the
    Nadzorca. Porażka stays reserved for the initial supplement (D1). In MUT only the
-   question fails (`failure` in Odpowiedź). To confirm with the team.
+   question fails (`failure` in Odpowiedź). A point supplement in which nothing could be
+   verified (`error` and no verdicts) counts as such a failure too, not as a gap without
+   materials. The LangGraph session does not make this distinction. To confirm with the team.
 12. **SymPy can only take an acceptance back.** The model copies up to five calculations of an
    external material; one that is certainly false changes *zaakceptowany* into *wymaga
    uzupełnienia*. Everything ambiguous is left to the model: identities without a calculation
