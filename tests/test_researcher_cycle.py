@@ -1,10 +1,19 @@
 import pytest
-from conftest import SUBJECT, FakeLLM
+from conftest import SUBJECT, EmptySearch, FakeLLM
 
 from agentic_tutor.agents.researcher import SupplementCycle
 from agentic_tutor.agents.reviewer import ReviewAssessment
 from agentic_tutor.config import Settings
-from agentic_tutor.ontology import Material, SourceType, SupplementRequest, Verdict, VerdictKind
+from agentic_tutor.ontology import (
+    Fragment,
+    Material,
+    SourceType,
+    SupplementRequest,
+    Verdict,
+    VerdictKind,
+)
+from agentic_tutor.storage.knowledge_base import KnowledgeBaseWriter
+from agentic_tutor.tools.documents import load_course_materials
 
 
 def request(topic="twierdzenie o residuach", initial=False, course=()):
@@ -143,6 +152,106 @@ def test_scattered_failures_do_not_end_the_cycle(make_agents):
     result, _ = agents.researcher.run_cycle(request(initial=True))
 
     assert len(result.new_fragment_ids) == 2
+
+
+# -- candidate list and a subject that is already known -----------------------
+
+
+class CountingSearch(ListSearch):
+    def __init__(self, *contents):
+        super().__init__(*contents)
+        self.limits = []
+
+    def search(self, subject, query, *, limit=5):
+        self.limits.append(limit)
+        return super().search(subject, query, limit=limit)
+
+
+def add_known(kb, materials):
+    for material in materials:
+        KnowledgeBaseWriter(kb).add_fragment(
+            Fragment(subject=SUBJECT, content=material.content, source=material.source,
+                     source_type=material.source_type)
+        )
+
+
+def sent(result):
+    return [verdict.material_id for verdict in result.verdicts]
+
+
+def test_known_hits_do_not_hide_further_materials(make_agents, kb):
+    search = CountingSearch(*["znany"] * 7, "NIE-NA-TEMAT", "nowy")
+    add_known(kb, search.materials[:7])
+    result, _ = make_agents(search=search).researcher.run_cycle(request())
+
+    assert sent(result) == ["ext-7", "ext-8"]
+    assert result.success
+
+
+@pytest.mark.parametrize(("hits", "known"), [(7, 7), (20, 5)], ids=["short answer", "enough new hits"])
+def test_search_is_not_repeated_without_need(make_agents, kb, hits, known):
+    search = CountingSearch(*["treść"] * hits)
+    add_known(kb, search.materials[:known])
+    make_agents(search=search).researcher.run_cycle(request())
+
+    assert len(search.limits) == 1
+
+
+def test_wider_search_does_not_make_the_cycle_longer(make_agents, kb):
+    search = CountingSearch(*["znany"] * 6, *["nowy"] * 14)
+    add_known(kb, search.materials[:6])
+    result, _ = make_agents(search=search).researcher.run_cycle(request(initial=True))
+
+    assert len(result.verdicts) == 8
+
+
+def test_search_error_leaves_the_course_materials(make_agents):
+    class BrokenSearch:
+        search = staticmethod(lambda *args, **kwargs: model_down(""))
+
+    course = Material(title="w", content="Residua", source="w.pdf#1", source_type=SourceType.COURSE)
+    result, _ = make_agents(search=BrokenSearch()).researcher.run_cycle(request(initial=True, course=[course]))
+    assert sent(result) == [course.id]
+
+
+def test_rejected_course_file_is_not_sent_again_after_loading_it_anew(make_agents, tmp_path):
+    (tmp_path / "x.txt").write_text("NIE-NA-TEMAT", encoding="utf-8")
+    counts = []
+    for _ in range(2):
+        agents = make_agents(search=EmptySearch())
+        course = load_course_materials([tmp_path])
+        counts.append(len(agents.researcher.run_cycle(request(initial=True, course=course))[0].verdicts))
+    assert counts == [1, 0]
+
+
+def test_course_file_is_known_only_with_the_same_content(make_agents, kb):
+    def lecture(content):
+        return Material(title="w", content=content, source="wyklad1.pdf#1", source_type=SourceType.COURSE)
+
+    add_known(kb, [lecture("Residua")])
+    same, other = lecture("Residua"), lecture("Szereg Laurenta")
+    agents = make_agents(search=EmptySearch())
+    result, _ = agents.researcher.run_cycle(request(initial=True, course=[same, other]))
+    assert sent(result) == [other.id]
+
+
+def test_withdrawn_course_fragment_does_not_come_back(make_agents, kb):
+    lecture = Material(title="w", content="Residua", source="w.pdf#1", source_type=SourceType.COURSE)
+    add_known(kb, [lecture])
+    KnowledgeBaseWriter(kb).withdraw(kb.fragments(SUBJECT)[0].id)
+    agents = make_agents(search=EmptySearch())
+    assert sent(agents.researcher.run_cycle(request(initial=True, course=[lecture]))[0]) == []
+
+
+def test_initial_order_succeeds_when_the_goal_is_already_covered(make_agents, kb):
+    agents = make_agents(search=EmptySearch())
+    add_known(kb, [Material(title="t", content="Twierdzenie o residuach", source="s", source_type=SourceType.EXTERNAL)])
+
+    covered, _ = agents.researcher.run_cycle(request(initial=True))
+    assert (covered.success, covered.already_covered, covered.new_fragment_ids) == (True, True, [])
+    assert not agents.researcher.run_cycle(request(topic="mechanika kwantowa", initial=True))[0].success
+    # A point request comes from an agent that has just found the topic uncovered.
+    assert not agents.researcher.run_cycle(request())[0].success
 
 
 def test_course_material_is_never_revised():

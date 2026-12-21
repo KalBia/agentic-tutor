@@ -8,12 +8,13 @@ document into :class:`~agentic_tutor.ontology.Material` chunks.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from agentic_tutor.ontology import Material, SourceType, new_id
+from agentic_tutor.ontology import Material, SourceType
 from agentic_tutor.tools.chunking import DEFAULT_OVERLAP, MAX_CHUNK_CHARS, chunk_text
 from agentic_tutor.tools.parsers import SUPPORTED_SUFFIXES, MaterialError, is_url, parse_document
 
@@ -78,6 +79,13 @@ def _source_base(source: Path | str) -> str:
     return source if is_url(source) else Path(source).name
 
 
+def _material_id(source: str, content: str) -> str:
+    """Stable id, so that a file rejected in one session is recognised in the next ones."""
+    # A PDF with a broken font map can yield half of a surrogate pair.
+    data = f"{source}\n{content}".encode("utf-8", "surrogatepass")
+    return "kurs-" + hashlib.sha256(data).hexdigest()[:16]
+
+
 def _materials(
     text: str,
     name: str,
@@ -87,12 +95,13 @@ def _materials(
 ) -> list[Material]:
     materials: list[Material] = []
     for i, chunk in enumerate(chunk_text(text, max_chars=max_chars, overlap=overlap), start=1):
+        source = f"{base}#{i}"
         materials.append(
             Material(
-                id=new_id("kurs"),
+                id=_material_id(source, chunk),
                 title=f"{name} (część {i})",
                 content=chunk,
-                source=f"{base}#{i}",
+                source=source,
                 source_type=SourceType.COURSE,
             )
         )

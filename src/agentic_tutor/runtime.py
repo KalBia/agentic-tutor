@@ -65,7 +65,13 @@ def build_session_agents(
         student_name=agent_name(AgentType.STUDENT, session_id),
         supervisor=SupervisorAgent(session_id),
         researcher=ResearcherAgent(
-            session_id, llm, search, kb, reviewer, max_attempts=settings.max_attempts
+            session_id,
+            llm,
+            search,
+            kb,
+            reviewer,
+            max_attempts=settings.max_attempts,
+            coverage_min_score=settings.coverage_min_score,
         ),
         reviewer=reviewer,
         diagnostician=DiagnosticianAgent(

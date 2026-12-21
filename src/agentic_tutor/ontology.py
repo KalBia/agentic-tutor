@@ -135,12 +135,14 @@ class SupplementRequest(BaseModel):
 
 
 class SupplementResult(BaseModel):
-    """Wynik uzupełnienia — success iff at least one material was accepted."""
+    """Wynik uzupełnienia — success iff at least one material was accepted, or an
+    initial order found the goal already covered by BWB."""
 
     success: bool
     new_fragment_ids: list[str] = Field(default_factory=list)
     attempts: int = 0  # final value of licznikPrób
     verdicts: list[Verdict] = Field(default_factory=list)
+    already_covered: bool = False  # success without a new fragment
     error: str | None = None  # type of the last technical failure in the cycle, if there was one
 
 

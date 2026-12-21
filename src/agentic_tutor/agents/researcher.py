@@ -13,7 +13,8 @@ Safety (enforced in :class:`SupplementCycle`):
   * licznikPrób grows only after a verdict ≠ accepted for an *external* material
   * materials rejected in the verdict registry are never sent again
   * PoprawaMateriału(m) only if verdict(m) = needs revision
-  * result = success ⇔ at least one material accepted in this cycle
+  * result = success ⇔ at least one material accepted in this cycle; an initial order also
+    succeeds when BWB already covers the goal (docs/design.md, decision 9)
   * a point request (one gap / question) ends after the first acceptance
 
 The cycle never writes to BWB — only the Reviewer does.
@@ -40,6 +41,7 @@ from agentic_tutor.acl import (
     new_conversation_id,
 )
 from agentic_tutor.agents.reviewer import ReviewerAgent, verdict_from_reply
+from agentic_tutor.config import Settings
 from agentic_tutor.llm import LLM
 from agentic_tutor.ontology import (
     Material,
@@ -55,6 +57,8 @@ from agentic_tutor.tools.search import MaterialSearch
 logger = logging.getLogger(__name__)
 
 MAX_FAILURES_IN_A_ROW = 3
+SEARCH_LIMIT = 8  # external candidates of one cycle
+WIDER_SEARCH_LIMIT = 20  # the most a search provider returns for one request
 
 REVISE_SYSTEM = """\
 You are the RESEARCHER of a tutoring system. The reviewer asked you to fix a
@@ -155,6 +159,7 @@ class ResearcherAgent:
         reviewer: ReviewerAgent | None = None,
         *,
         max_attempts: int = 3,
+        coverage_min_score: float = Settings.coverage_min_score,
     ):
         self.session_id = session_id
         self.name = agent_name(AgentType.RESEARCHER, session_id)
@@ -163,6 +168,7 @@ class ResearcherAgent:
         self.kb = kb
         self.reviewer = reviewer
         self.max_attempts = max_attempts
+        self.coverage_min_score = coverage_min_score
 
     # ProśbaOMateriały (query-ref) — sent before the initial cycle.
     def materials_query(self, student: str, conversation_id: str) -> ACLMessage:
@@ -218,7 +224,7 @@ class ResearcherAgent:
                 except Exception as error:  # noqa: BLE001 - see above
                     cycle.on_failure(material, error)
 
-        return cycle.result(), exchanged
+        return self.result(cycle), exchanged
 
     def material_message(
         self, material: Material, request: SupplementRequest, conversation_id: str, reviewer: str
@@ -251,17 +257,61 @@ class ResearcherAgent:
         return None, attempts
 
     def find_candidates(self, request: SupplementRequest) -> list[Material]:
-        """Student materials first (initial order only), then search results,
-        skipping materials rejected earlier (verdict registry) and sources already in BWB."""
-        rejected = self.kb.rejected_material_keys(request.subject)
+        """PoszukiwanieMateriałów: student materials first (initial order only), then search results."""
+        found = self.search_materials(request, SEARCH_LIMIT)
+        candidates = self.select_candidates(request, found)
+        if self.needs_wider_search(found, candidates):
+            found += self.search_materials(request, WIDER_SEARCH_LIMIT)
+            candidates = self.select_candidates(request, found)
+        return candidates
+
+    def search_materials(self, request: SupplementRequest, limit: int) -> list[Material]:
+        """The search call alone: it reads nothing from the knowledge base, so it may run in a thread."""
         query = " ".join(filter(None, [request.topic, request.question]))
-        found = self.search.search(request.subject, query, limit=8)
-        candidates = list(request.course_materials) + found
-        return [
-            m
-            for m in candidates
-            if m.id not in rejected and not self.kb.has_source(request.subject, m.source)
-        ]
+        try:
+            return list(self.search.search(request.subject, query, limit=limit))
+        except Exception as error:  # noqa: BLE001 - the student's materials can still be verified
+            logger.warning("Search failed, continuing without external materials: %s", describe(error))
+            return []
+
+    def select_candidates(self, request: SupplementRequest, found: list[Material]) -> list[Material]:
+        """Drop duplicates, materials rejected earlier (verdict registry) and materials already in BWB."""
+        skipped = self.kb.rejected_material_keys(request.subject)
+        in_bwb: set[tuple[str, str]] = set()
+        if request.course_materials:
+            fragments = self.kb.fragments(request.subject, only_accepted=False)
+            in_bwb = {(fragment.source, fragment.content) for fragment in fragments}
+        course, external = [], []
+        for material in [*request.course_materials, *found]:
+            if material.id in skipped:
+                continue
+            skipped.add(material.id)
+            if material.source_type is SourceType.COURSE:
+                # The source is only a file name: two students may have a different "wyklad1.pdf".
+                if (material.source, material.content) not in in_bwb:
+                    course.append(material)
+            elif not self.kb.has_source(request.subject, material.source):
+                external.append(material)
+        return course + external[:SEARCH_LIMIT]
+
+    def needs_wider_search(self, found: list[Material], candidates: list[Material]) -> bool:
+        """True when the known materials took the places of new ones. A search that returned
+        less than it was asked for has nothing more to give."""
+        external = sum(material.source_type is SourceType.EXTERNAL for material in candidates)
+        return len(found) >= SEARCH_LIMIT and external < self.max_attempts
+
+    def result(self, cycle: SupplementCycle) -> SupplementResult:
+        """Wynik uzupełnienia of a finished cycle.
+
+        An initial order also succeeds when BWB already covers the goal. Known materials are
+        not verified again, so a new session of a well covered subject accepts nothing new.
+        """
+        result = cycle.result()
+        request = cycle.request
+        if not result.success and request.initial:
+            covering = self.kb.coverage(request.subject, request.topic, min_score=self.coverage_min_score)
+            result.already_covered = result.success = bool(covering)
+        return result
 
     def revise(self, material: Material, remarks: str) -> Material:
         """PoprawaMateriału."""

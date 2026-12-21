@@ -47,7 +47,7 @@ are never matched, blocking search and model calls on the event loop, a second c
   - `config.py`: `MAX_ATTEMPTS` must be in 1..3.
   - Check: `tests/test_researcher_cycle.py`: model error while verifying and while revising, limit of failures in a row
     and its reset, revisions limited by the counter, course material never revised; a test of the setting.
-- [ ] **Stage 2: candidate list and the result for a known subject (bugs 1, 2, 4, 5).**
+- [x] **Stage 2: candidate list and the result for a known subject (bugs 1, 2, 4, 5).**
   - `tools/documents.py`: course material id = hash of source and content, like `material_id()` for web pages.
   - `find_candidates()`: a course material is known only when a BWB fragment (also a withdrawn one) has the same
     source and content (read with `kb.fragments(only_accepted=False)`, which the PostgreSQL twin also has); external
@@ -113,10 +113,13 @@ are never matched, blocking search and model calls on the event loop, a second c
 - 2026-12-21, stage 1: done. Review: the warning hid the cause of a failure; it now names the place of the error, still
   without its message. The review also found an older bug: a malformed URL in the search results (`httpx.InvalidURL`)
   aborts the cycle. Moved to stage 2.
+- 2026-12-21, stage 2: done, with the `httpx.InvalidURL` fix from stage 1. Review: the new hash crashed on half of a
+  surrogate pair from a broken PDF, and two conditions had no test. All fixed.
 
 ## Left open
 - `week2` must not be pushed yet and this branch contains its commit, so `feat/researcher` stays local until the
   user allows a push.
+- The wider search downloads the first 8 pages again. Acceptable for now; a cache of page texts would remove it.
 - For the Reviewer actor (AM): it must answer `failure` when the model fails (today it is restarted and stays silent, so
   the Researcher waits until `verdict_timeout`), and it must not block the event loop. If it writes to the knowledge
   base from a thread, `KnowledgeBase` needs a lock on reads too.

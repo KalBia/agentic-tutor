@@ -129,7 +129,7 @@ def fetch_url(url: str, *, client: httpx.Client) -> tuple[bytes, str | None]:
                 if room <= 0:
                     break
                 body += chunk[:room]
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         detail = _error_detail(exc)
         raise MaterialError(f"{url}: nie udało się pobrać ({detail})") from exc
     return bytes(body), content_type

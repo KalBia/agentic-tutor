@@ -264,6 +264,11 @@ def test_url_network_error_is_a_material_error():
         parse_document("https://example.org/down.html", client=client)
 
 
+def test_malformed_url_is_a_material_error():
+    with _client(lambda request: httpx.Response(200)) as client, pytest.raises(MaterialError):
+        parse_document("https://example.org:port/x.html", client=client)
+
+
 def test_download_is_capped(monkeypatch):
     monkeypatch.setattr(parsers, "MAX_DOWNLOAD_BYTES", 1000)
     with _client(lambda request: httpx.Response(200, content=b"<p>x</p>" * 10_000)) as client:

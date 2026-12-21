@@ -33,6 +33,12 @@ def test_tut_session_ends_with_success(make_agents):
         assert seq.index(earlier) < seq.index(later)
 
 
+def test_second_new_session_of_a_covered_subject_succeeds(make_agents):
+    for _ in range(2):
+        state, _ = drive(make_agents(), student("TUT"))
+        assert state["session"].termination is Termination.SUCCESS
+
+
 def test_learning_steps_are_grounded_in_accepted_fragments(make_agents, kb):
     agents = make_agents()
     state, _ = drive(agents, student("TUT"))
