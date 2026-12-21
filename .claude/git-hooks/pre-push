@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stops every push to main made by Claude, see reference-transaction.
+while read -r _local_ref _local_oid remote_ref _remote_oid; do
+    case "$remote_ref" in
+    refs/heads/main | refs/heads/master)
+        echo "BLOCKED: Claude never pushes to ${remote_ref#refs/heads/}. Do not work around this, tell the user." >&2
+        exit 1
+        ;;
+    esac
+done
+exit 0

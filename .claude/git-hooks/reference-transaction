@@ -1,0 +1,23 @@
+#!/bin/sh
+# Stops local changes of main made by Claude (commit, merge, reset, branch -f, ...).
+# Only updating main to the state of origin/main is allowed (git pull).
+# Active only in Claude's shell: core.hooksPath is set in .claude/settings.json.
+# After a change run: sh .claude/test-git-hooks.sh
+[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    case "$ref" in
+    refs/heads/main | refs/heads/master)
+        branch=${ref#refs/heads/}
+        for allowed in "refs/remotes/origin/$branch" "$ref"; do
+            [ "$new" = "$(git rev-parse --verify --quiet "$allowed")" ] && continue 2
+        done
+        # git gc / pack-refs removes the loose copy of a ref it has just packed
+        case "$new" in *[!0]*) ;; *)
+            grep -qsx "$old $ref" "$(git rev-parse --git-common-dir)/packed-refs" && continue ;;
+        esac
+        echo "BLOCKED: Claude never changes $branch. Do not work around this, tell the user. Check git status: a blocked merge or reset can leave files changed." >&2
+        exit 1
+        ;;
+    esac
+done
+exit 0
