@@ -1,12 +1,14 @@
-"""Shared helpers of the orchestrator tests (message builder, leak check, polling)."""
+"""Shared helpers of the actor tests (message builder, scripted partner, leak check, polling)."""
 
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
 from collections.abc import Callable
 
 from agentic_tutor.acl import ACLMessage, GaiaProtocol, InteractionProtocol, Performative
+from agentic_tutor.orchestrator import Actor
 
 
 def msg(
@@ -49,3 +51,35 @@ async def assert_no_leaked_tasks() -> None:
     await asyncio.sleep(0)  # let cancelled tasks finish
     others = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
     assert others == [], f"tasks left running: {others}"
+
+
+class Scripted(Actor):
+    """Records its mail and answers with the acts of ``script``; None means silence."""
+
+    def __init__(self, name, router, script=()):
+        super().__init__(name, router)
+        self.script = list(script)
+        self.received: list[ACLMessage] = []
+
+    async def handle(self, msg):
+        self.received.append(msg)
+        step = self.script.pop(0) if self.script else None
+        if step is not None:
+            for answer in step(msg):
+                self.tell(msg.sender, answer)
+
+
+def act(performative):
+    return lambda msg: [msg.reply(performative)]
+
+
+class SlowTool:
+    """A search or a model that takes until ``release`` is set."""
+
+    def __init__(self):
+        self.started, self.release = threading.Event(), threading.Event()
+        self.released: list[bool] = []
+
+    def wait(self):
+        self.started.set()
+        self.released.append(self.release.wait(0.5))  # False: the event loop stood still meanwhile

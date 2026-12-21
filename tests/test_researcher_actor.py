@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import threading
 from contextlib import asynccontextmanager
 
 import pytest
 from conftest import SUBJECT, EmptySearch, FakeLLM
-from orchestrator_support import assert_no_leaked_tasks, wait_until
+from orchestrator_support import Scripted, SlowTool, act, assert_no_leaked_tasks, wait_until
 
 from agentic_tutor.acl import ACLMessage, InteractionProtocol, Performative
 from agentic_tutor.acl import GaiaProtocol as G
@@ -22,7 +21,7 @@ from agentic_tutor.ontology import (
     Verdict,
     VerdictKind,
 )
-from agentic_tutor.orchestrator import Actor, ActorSystem
+from agentic_tutor.orchestrator import ActorSystem
 from agentic_tutor.storage.knowledge_base import KnowledgeBaseWriter
 
 pytestmark = pytest.mark.asyncio
@@ -34,31 +33,11 @@ REVISE = Verdict(material_id="m", kind=VerdictKind.NEEDS_REVISION, justification
 REJECT = Verdict(material_id="m", kind=VerdictKind.REJECTED, justification="Nie na temat.")
 
 
-class Scripted(Actor):
-    """Records its mail and answers with the acts of ``script``; None means silence."""
-
-    def __init__(self, name, router, script=()):
-        super().__init__(name, router)
-        self.script = list(script)
-        self.received: list[ACLMessage] = []
-
-    async def handle(self, msg):
-        self.received.append(msg)
-        step = self.script.pop(0) if self.script else None
-        if step is not None:
-            for answer in step(msg):
-                self.tell(msg.sender, answer)
-
-
 def verdict(value):
     return lambda msg: [
         msg.reply(P.AGREE),
         msg.reply(P.INFORM, {"verdict": value.model_dump(mode="json")}, gaia_protocol=G.WERDYKT),
     ]
-
-
-def act(performative):
-    return lambda msg: [msg.reply(performative)]
 
 
 def goal(text="residua", materials=()):
@@ -311,18 +290,6 @@ async def test_configured_attempt_limit_is_used(session):
     async with session(reviewer=[verdict(REJECT)] * 4, max_attempts=1) as s:
         s.request()
         assert (await s.result()).content["attempts"] == 1
-
-
-class SlowTool:
-    """A search or a model that takes until ``release`` is set."""
-
-    def __init__(self):
-        self.started, self.release = threading.Event(), threading.Event()
-        self.released: list[bool] = []
-
-    def wait(self):
-        self.started.set()
-        self.released.append(self.release.wait(0.5))  # False: the event loop stood still meanwhile
 
 
 def slow_session(session, tool, what):

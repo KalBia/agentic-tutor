@@ -72,8 +72,8 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
 |---|---|
 | Session ends exactly once; sukces ⇒ TUT; porażka ⇒ tryb = brak | `SessionState.close()` |
 | Only the Reviewer writes BWB; fragments never deleted; accepted → withdrawn only | `KnowledgeBaseWriter`, SQLite trigger |
-| werdykt ≠ zaakceptowany ⇒ uzasadnienie ≠ ∅ | `ReviewerAgent._verify_external`, `record_verdict` |
-| Course material: accept/reject only; reject only for "brak związku" / "nieczytelny" | `ReviewerAgent._verify_course` |
+| werdykt ≠ zaakceptowany ⇒ uzasadnienie ≠ ∅ | `ReviewerAgent._assess_external`, `record_verdict` |
+| Course material: accept/reject only; reject only for "brak związku" / "nieczytelny" | `ReviewerAgent._assess_course` |
 | 0 ≤ licznikPrób ≤ 3; counts only external non-accepted verdicts; rejected materials never resent; point request stops at first acceptance | `ResearcherAgent.select_candidates()` (rejected materials) and `SupplementCycle` (the rest), used by both `ResearcherAgent.run_cycle()` and `ResearcherActor`; `Settings` refuses `MAX_ATTEMPTS` outside 1..3 |
 | Grounding: step/answer sources ⊆ accepted BWB fragments, ≠ ∅ | `TutorAgent` sets `sources` from the fragments it was given; withdrawn fragments filtered out |
 | Failed gap/question supplement does not end the session (D1) | `teacher_next`, `mentor` |

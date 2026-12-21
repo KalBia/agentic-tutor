@@ -91,6 +91,7 @@ from agentic_tutor.agents.reviewer import (
     ReviewAssessment,
     ReviewerAgent,
 )
+from agentic_tutor.agents.reviewer_actor import ReviewerActor
 from agentic_tutor.agents.supervisor import SessionState, SupervisorAgent
 from agentic_tutor.agents.tutor import DecisionDraft, StepDraft, TutorAgent
 from agentic_tutor.config import Settings
@@ -522,23 +523,6 @@ class SupervisorActor(SessionActor):
         for message in closing:
             self._send(message)
         self.finished.set_result(self.session)
-
-
-class ReviewerActor(SessionActor):
-    """Reviewer (RECENZENT): agrees, then verifies, writes to BWB and sends the verdict.
-
-    11.1 maps PrzekazanieMateriałów / Werdykt onto ``request / (agree | refuse), inform``:
-    the ``agree`` answers the request, the verdict is the ``inform`` that ends the
-    conversation. Both carry the request's ``reply_with`` as ``in-reply-to``.
-    """
-
-    def __init__(self, name: str, router: MessageRouter, agent: ReviewerAgent) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-
-    async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
-        self.tell(msg.sender, msg.reply(Performative.AGREE))  # the verification can start
-        self.tell(msg.sender, self.agent.handle_material(msg))  # Werdykt (inform)
 
 
 class DiagnosticianActor(SessionActor):

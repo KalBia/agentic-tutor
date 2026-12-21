@@ -55,7 +55,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
     their permissions say. `SupplementRequest.goal` becomes optional and the Researcher fills it in for a point request.
   - Check: `tests/test_researcher_actor.py` stays green without changes to its assertions; tests of `call_model` (success after
     an error, three errors, cancellation), of a repeated order and of two sessions of one subject with different goals.
-- [ ] **Stage 2: Reviewer (bugs 4, 5, 9).**
+- [x] **Stage 2: Reviewer (bugs 4, 5, 9).**
   - `agents/reviewer.py`: split verification and re-verification into a model part (may run in a thread) and a knowledge
     base part (event loop only, because the shared connection has no lock on reads). `handle_material()` and
     `handle_inconsistency()` stay as the composition used by the LangGraph session and the CLI.
@@ -177,5 +177,9 @@ Made in the plan, after its review:
   session stops the whole system.
 - 2026-12-21, stage 1: done. Review: OK, three minor remarks, all accepted: the goal of a point request is filled in when its
   turn comes, orders without `reply_with` are not taken for repeats, the goal of a continued session is written into stage 7.
+- 2026-12-21, stage 2: done. Review: changes needed, all accepted: a page withdrawn while it waited on the list of another
+  session came back as a new fragment (now refused), and half of the deliberate breakages went unnoticed by the tests.
 
 ## Left open
+- Withdrawing a fragment and writing the reason to the register are two transactions (older): an error between them leaves a
+  withdrawn fragment without a reason.
