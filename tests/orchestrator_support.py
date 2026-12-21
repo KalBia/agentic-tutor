@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from agentic_tutor.acl import ACLMessage, GaiaProtocol, InteractionProtocol, Performative
-from agentic_tutor.orchestrator import Actor
+from agentic_tutor.orchestrator import Actor, ActorSystem
 
 
 def msg(
@@ -44,6 +44,16 @@ async def wait_until(predicate: Callable[[], object], timeout: float = 2.0) -> N
         if loop.time() > deadline:
             raise AssertionError("condition was not met in time")
         await asyncio.sleep(0.001)
+
+
+async def all_read(system: ActorSystem, partners: Iterable[Scripted]) -> None:
+    """Wait until the partners have read everything sent to them so far. Actors take turns, so
+    one of them having got the last message says nothing about the others."""
+
+    def sent(name: str) -> int:
+        return sum(r.delivered and r.message.receiver == name for r in system.message_log)
+
+    await wait_until(lambda: all(len(p.received) >= sent(p.name) for p in partners))
 
 
 async def assert_no_leaked_tasks() -> None:

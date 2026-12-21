@@ -43,7 +43,7 @@ from agentic_tutor.acl import (
     new_conversation_id,
 )
 from agentic_tutor.agents.common import request_supplement
-from agentic_tutor.agents.supervisor import SessionState
+from agentic_tutor.agents.supervisor import SessionState, parse_mode
 from agentic_tutor.graph.state import SessionGraphState, StudentPrompt, StudentReply
 from agentic_tutor.ontology import (
     Fragment,
@@ -240,8 +240,7 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
         if reply.kind == "end":
             return end_by_student(state, out)
 
-        choice = reply.text.strip().upper()
-        mode = {"TUT": Mode.TUT, "1": Mode.TUT, "MUT": Mode.MUT, "2": Mode.MUT}.get(choice)
+        mode = parse_mode(reply.text)
         if mode is None:
             return Command(goto="supervisor_choose_mode", update=out.update())
         session.set_mode(mode)

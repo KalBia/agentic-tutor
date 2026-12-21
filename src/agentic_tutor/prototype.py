@@ -93,6 +93,7 @@ from agentic_tutor.agents.reviewer import (
 )
 from agentic_tutor.agents.reviewer_actor import ReviewerActor
 from agentic_tutor.agents.supervisor import SessionState, SupervisorAgent
+from agentic_tutor.agents.supervisor_actor import SupervisorActor
 from agentic_tutor.agents.tutor import DecisionDraft, StepDraft, TutorAgent
 from agentic_tutor.config import Settings
 from agentic_tutor.ontology import (
@@ -103,7 +104,6 @@ from agentic_tutor.ontology import (
     LearningGoal,
     LearningStep,
     Material,
-    Mode,
     StepDecision,
     Termination,
 )
@@ -111,6 +111,7 @@ from agentic_tutor.orchestrator import DeadLetter, MessageRecord, MessageRouter
 from agentic_tutor.orchestrator.actor import Actor
 from agentic_tutor.orchestrator.supervision import ActorSystem
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
+from agentic_tutor.storage.sessions import SessionStore
 from agentic_tutor.tools.documents import load_course_materials
 from agentic_tutor.tools.search import MaterialSearch, StaticCatalogSearch
 
@@ -398,131 +399,6 @@ class StudentActor(SessionActor):
 
     async def on_komunikat_luki(self, msg: ACLMessage) -> None:
         self.gap_message = msg
-
-
-class SupervisorActor(SessionActor):
-    """Nadzorca (LOKAJ): a deterministic automaton that owns the session state.
-
-    One step per message, and no step waits for an order's result inside a handler:
-    a FIPA-Request conversation has two reply acts (``agree``, then the result) and
-    ``Actor.ask`` returns on the first one, so orders are sent with ``tell`` and their
-    result is taken in a handler (:meth:`on_wynik_uzupelnienia`,
-    :meth:`on_zlecenie_diagnozy`). Queries, which have one reply act, use
-    :meth:`ask_exchange`.
-    """
-
-    def __init__(
-        self,
-        name: str,
-        router: MessageRouter,
-        agent: SupervisorAgent,
-        cast: Cast,
-        finished: asyncio.Future[SessionState],
-    ) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-        self.finished = finished  # resolved with the final state when the session closes
-        self.state: SessionState | None = None
-        self.start: ACLMessage | None = None
-        self.awaiting: ACLMessage | None = None  # the order whose reply acts are outstanding
-
-    @property
-    def session(self) -> SessionState:
-        if self.state is None:
-            raise RuntimeError("Nadzorca: there is no session; StartSesji did not arrive")
-        return self.state
-
-    def _send(self, msg: ACLMessage) -> None:
-        self.tell(msg.receiver, msg)
-
-    def _reply_act(self, msg: ACLMessage, *acts: Performative, final: bool) -> None:
-        """Check that ``msg`` is one of ``acts`` answering the outstanding order."""
-        order = self.awaiting
-        if (
-            order is None
-            or msg.performative not in acts
-            or msg.conversation_id != order.conversation_id
-            or msg.in_reply_to != order.reply_with
-        ):
-            raise RuntimeError(f"Nadzorca: {msg.summary()} does not answer the outstanding order")
-        if final:
-            self.awaiting = None
-
-    async def on_start_sesji(self, msg: ACLMessage) -> None:
-        if self.state is not None:
-            raise RuntimeError("Nadzorca: StartSesji arrived for a session that already exists")
-        self.start = msg
-        self.state = SessionState(
-            session_id=self.agent.session_id,
-            subject=self.cast.subject,
-            is_new=bool(msg.content.get("new_session", True)),
-            start_conversation=msg.conversation_id,
-        )
-        self.state.active_agents[self.cast.researcher] = None  # always told about the end
-        self._send(msg.reply(Performative.AGREE))
-        if self.state.is_new:
-            self._order_supplement()
-        else:
-            await self._choose_mode()
-
-    def _order_supplement(self) -> None:
-        # ZlecenieUzupełnieniaBazy carries no goal (R2): the student gives it to the Researcher.
-        order = self.agent.order(
-            self.cast.researcher,
-            G.ZLECENIE_UZUPELNIENIA_BAZY,
-            {"subject": self.cast.subject, "new_session": True},
-            "zlecenie",
-        )
-        self.session.active_agents[self.cast.researcher] = order.conversation_id
-        self.awaiting = order
-        self._send(order)
-
-    async def on_zlecenie_uzupelnienia_bazy(self, msg: ACLMessage) -> None:
-        self._reply_act(msg, Performative.AGREE, final=False)  # the result is still to come
-
-    async def on_wynik_uzupelnienia(self, msg: ACLMessage) -> None:
-        self._reply_act(msg, Performative.INFORM, Performative.FAILURE, final=True)
-        if msg.performative is Performative.FAILURE:  # rule 12: failed initial supplement
-            self._send(self.agent.gap_message(self.cast.student, self.session, self.cast.subject))
-            await self._close(Termination.FAILURE)
-            return
-        await self._choose_mode()
-
-    async def _choose_mode(self) -> None:
-        query = self.agent.mode_query(self.cast.student, self.session)
-        choice = await self.ask_exchange(query, G.WYBOR_TRYBU)
-        mode = {"TUT": Mode.TUT, "MUT": Mode.MUT}.get(str(choice.content.get("mode", "")).upper())
-        if mode is None:
-            raise RuntimeError(f"Nadzorca: WybórTrybu: unknown mode {choice.content.get('mode')!r}")
-        if mode is Mode.MUT:
-            raise NotImplementedError("the prototype covers the TUT mode only")
-        self.session.set_mode(mode)
-        order = self.agent.order(
-            self.cast.diagnostician, G.ZLECENIE_DIAGNOZY, {"subject": self.cast.subject}, "diag"
-        )
-        self.session.active_agents[self.cast.diagnostician] = order.conversation_id
-        self.awaiting = order
-        self._send(order)
-
-    async def on_zlecenie_diagnozy(self, msg: ACLMessage) -> None:
-        if msg.performative is Performative.AGREE:
-            self._reply_act(msg, Performative.AGREE, final=False)
-        else:  # the Diagnostyk's final inform closes the order (11.1)
-            self._reply_act(msg, Performative.INFORM, final=True)
-            for agent in msg.content.get("activated", []):
-                self.session.active_agents[agent] = None  # told with inform, like the Tutor in TUT
-
-    async def on_zgloszenie_opanowania_zakresu(self, msg: ACLMessage) -> None:
-        await self._close(Termination.SUCCESS)
-
-    async def _close(self, termination: Termination) -> None:
-        """The single closing sequence: set the termination, tell the student and the agents."""
-        self.session.close(termination)  # raises if the session was already closed
-        closing = self.agent.close_messages(self.session, self.cast.student, start=self.start)
-        for message in closing:
-            self._send(message)
-        self.finished.set_result(self.session)
 
 
 class DiagnosticianActor(SessionActor):
@@ -1063,7 +939,18 @@ async def run(
             agents.spawn(cast.reviewer, ReviewerActor, reviewer)
             agents.spawn(cast.diagnostician, DiagnosticianActor, diagnostician, cast, goal)
             agents.spawn(cast.tutor, TutorActor, tutor, cast, settings)
-            system.spawn(cast.supervisor, SupervisorActor, supervisor, cast, finished)
+            system.spawn(
+                cast.supervisor,
+                SupervisorActor,
+                supervisor,
+                subject=subject,
+                student=cast.student,
+                researcher=cast.researcher,
+                diagnostician=cast.diagnostician,
+                tutor=cast.tutor,
+                store=SessionStore(),
+                on_closed=lambda state: finished.done() or finished.set_result(state),
+            )
             system.spawn(cast.student, StudentActor, cast, script)  # its startup opens the session
 
             # The session ends with ZamknięcieSesji. The run also ends when the supervision

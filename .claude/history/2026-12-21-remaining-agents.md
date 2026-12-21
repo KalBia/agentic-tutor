@@ -88,7 +88,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
   - Check: `tests/test_calculations.py`: true, false and undecidable equalities (a false residue; a false
     derivative; `x**2 = x + 1`; `conjugate(z) = 1/z`; `sqrt(x**2) = x`; `sin(n*pi) = 0`), attempts to run code, an expression that would take forever; tests of the verdict with a fake checker.
     One test starts the real child process, the rest call the functions directly.
-- [ ] **Stage 4: Nadzorca (bugs 1, 2, 8).**
+- [x] **Stage 4: Nadzorca (bugs 1, 2, 8).**
   - New `storage/sessions.py`: `SessionStore`, SQLite file `_sessions.sqlite` in `data_dir` (no subject can get this
     name), used by the Nadzorca only. It also keeps the last snapshot in memory and serves an actor restart from there, so a
     failed write (logged, the session goes on) cannot bring back an older, open state.
@@ -187,6 +187,8 @@ Made in the plan, after its review:
   notation was read too literally (`e`, `i`, `log`, degrees, real cube roots, `y` as a function of `x`). An integral or a sum
   is now refuted only when a numerical method agrees, ambiguous notation is undecided and so is a difference below 1% between
   numbers. Checked on 304 correct (none refuted) and 26 false equalities (all refuted).
+- 2026-12-21, stage 4: done. Review: changes needed, all accepted: `on_closed` was called again by every late message and an error
+  in it could stop the whole system; a locked session file held up all the agents for 5 s.
 
 ## Left open
 - Withdrawing a fragment and writing the reason to the register are two transactions (older): an error between them leaves a
