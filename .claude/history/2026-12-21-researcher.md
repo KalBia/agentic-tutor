@@ -63,7 +63,7 @@ are never matched, blocking search and model calls on the event loop, a second c
   - Check: one test per bug; "7 known + 1 bad hit" searches again, a short answer does not; a whole second new
     session in `tests/test_session_flow.py`; an uncovered goal
     still ends with porażka.
-- [ ] **Stage 3: `ResearcherActor`.**
+- [x] **Stage 3: `ResearcherActor`.**
   - New `agents/researcher_actor.py`; constructor takes the agent and the names of the student and the Reviewer.
   - ZlecenieUzupełnieniaBazy and ŻądanieUzupełnienia: `agree`, the cycle, then WynikUzupełnienia (`inform` /
     `failure`) to the sender in the same conversation. Content that cannot be read, or a request after
@@ -115,6 +115,10 @@ are never matched, blocking search and model calls on the event loop, a second c
   aborts the cycle. Moved to stage 2.
 - 2026-12-21, stage 2: done, with the `httpx.InvalidURL` fix from stage 1. Review: the new hash crashed on half of a
   surrogate pair from a broken PDF, and two conditions had no test. All fixed.
+- 2026-12-21, stage 3: done. Review: no functional bug, but the actor's own copies of the stage 2 rules, `shutdown()` and
+  the threaded revision had no test; added, and checked by breaking the code on purpose. Also: an order interrupted by a
+  stop is dead-lettered, late replies to ProśbaOMateriały are ignored, a `refuse` / `failure` is named in the log, and
+  a ŻądanieUzupełnienia can no longer claim to be an initial order.
 
 ## Left open
 - `week2` must not be pushed yet and this branch contains its commit, so `feat/researcher` stays local until the

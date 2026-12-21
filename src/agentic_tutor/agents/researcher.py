@@ -191,13 +191,15 @@ class ResearcherAgent:
     # come from the student, so the caller builds the request.
     def complete(self, msg: ACLMessage, request: SupplementRequest) -> CycleOutcome:
         result, exchanged = self.run_cycle(request)
-        performative = Performative.INFORM if result.success else Performative.FAILURE
-        reply = msg.reply(
-            performative,
+        return CycleOutcome(reply=self.result_message(msg, result), exchanged=exchanged, result=result)
+
+    def result_message(self, order: ACLMessage, result: SupplementResult) -> ACLMessage:
+        """WynikUzupełnienia, which closes the conversation of the order or request."""
+        return order.reply(
+            Performative.INFORM if result.success else Performative.FAILURE,
             result.model_dump(mode="json"),
             gaia_protocol=GaiaProtocol.WYNIK_UZUPELNIENIA,
         )
-        return CycleOutcome(reply=reply, exchanged=exchanged, result=result)
 
     def run_cycle(self, request: SupplementRequest) -> tuple[SupplementResult, list[ACLMessage]]:
         if self.reviewer is None:
