@@ -61,7 +61,7 @@ def test_detailed_output_shows_every_message_in_fipa_acl_form(capsys):
     assert main([]) == 0
 
     out = capsys.readouterr().out
-    assert out.count("\n--- #") == 31  # 31 routed messages
+    assert out.count("\n--- #") == 32  # 32 routed messages
     for act in ("(request", "(agree", "(query-ref", "(inform", "(cancel"):
         assert act in out
     for field_name in (":conversation-id", ":reply-with", ":in-reply-to", ":ontology"):
@@ -82,7 +82,7 @@ async def test_run_meets_every_success_criterion():
     assert result.llm_calls == EXPECTED_LLM_CALLS
     assert result.foreign_llm == []
     assert result.dead_letters == []
-    assert len(result.records) == 31
+    assert len(result.records) == 32
     await assert_no_leaked_tasks()
 
 
@@ -197,6 +197,8 @@ CHOREOGRAPHY_11_1: list[Row] = [
     pair(
         G.KONTROLA_ZROZUMIENIA, TUTOR, STUDENT, Performative.QUERY_REF, QUERY, Performative.INFORM
     ),
+    # not in 11.1: the Tutor's feedback (docs/design.md, decision 2)
+    again(G.KONTROLA_ZROZUMIENIA, TUTOR, STUDENT, Performative.INFORM, QUERY, of=16),
     single(G.ZGLOSZENIE_OPANOWANIA_ZAKRESU, TUTOR, SUPERVISOR),
     # ZamknięcieSesji: inform to the student (it closes StartSesji), cancel for the two
     # conversations the Nadzorca opened, inform for the Tutor.

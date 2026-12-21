@@ -230,7 +230,7 @@ async def test_ask_inside_a_handler_resolves_on_the_correlated_reply():
     tasks = await run_actors(asker, tutor)
     try:
         router.send(msg("AgentStudenta-s1", gaia_protocol=G.START_SESJI, content={"id": "r1"}))
-        await wait_until(lambda: asker.results)
+        await wait_until(lambda: asker.results and asker.seen)
 
         assert asker.results == [{"answer": 42}]
         # The unrelated message that arrived while the ask was pending was handled normally.

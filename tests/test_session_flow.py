@@ -70,6 +70,14 @@ def test_never_mastered_gap_becomes_uncovered_after_step_limit(make_agents):
     assert G.KOMUNIKAT_LUKI in protocols(state)
 
 
+def test_feedback_after_a_control_answer_goes_from_the_tutor_to_the_student(make_agents):
+    agents = make_agents()
+    state, prompts = drive(agents, student("TUT"))
+    feedback = [m for m in state["transcript"] if "feedback" in m.content]
+    assert feedback and {(m.sender, m.receiver) for m in feedback} == {(agents.tutor.name, agents.student_name)}
+    assert any("feedback" in m.content for p in prompts for m in p.messages)
+
+
 def test_mut_session_answers_with_sources_and_ends_neutral(make_agents):
     agents = make_agents()
     state, _prompts = drive(agents, student("MUT", questions=["Jak działa twierdzenie o residuach?"]))

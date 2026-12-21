@@ -123,7 +123,7 @@ happy path checks every stage. Every stage: new tests checked by breaking the co
   - The coverage rule (covered by BWB or by the new fragments, otherwise niepokryta) is shared with `diagnostician_gaps`.
   - Check: `tests/test_diagnostician_actor.py`: zero questions, covered / supplemented / failed gaps, the goal of the right
     session, model failure, closing while waiting for the student and for the Researcher.
-- [ ] **Stage 6: Tutor (bugs 3, 7-9).**
+- [x] **Stage 6: Tutor (bugs 3, 7-9).**
   - `agents/tutor.py`: `TeachingPlan`, the KROK* rules without I/O: next open gap, uncovered gaps to announce, the effect of
     a decision, the step limit after *any* decision, ZgłoszenieOpanowaniaZakresu only without open gaps. Used by the graph
     nodes and the actor.
@@ -191,6 +191,10 @@ Made in the plan, after its review:
   in it could stop the whole system; a locked session file held up all the agents for 5 s.
 - 2026-12-21, stage 5: done. Review: changes needed (small), all accepted: no test protected waiting without a time limit, and a gap
   list that does not reach the Tutor is now a `failure`, otherwise the Nadzorca would wait for ever.
+- 2026-12-21, stage 6: done. Review: OK, three minor remarks. Accepted: a question held until the mode is known is refused when
+  the session closes; a test of mastery in the last allowed step. Rejected: a separate text for a gap whose supplement failed
+  only in the Tutor. The Diagnostyk's uncovered gaps have a failed supplement behind them too, so for the student both are "no
+  verified materials", in the LangGraph session as well. Also fixed an older unstable test (`test_orchestrator_actor.py`).
 
 ## Left open
 - Withdrawing a fragment and writing the reason to the register are two transactions (older): an error between them leaves a
