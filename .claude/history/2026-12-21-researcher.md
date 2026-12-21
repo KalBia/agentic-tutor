@@ -128,7 +128,6 @@ are never matched, blocking search and model calls on the event loop, a second c
   temporary container.
 
 ## Left open
-- Neither `week2` nor `feat/researcher` is pushed; both wait for the user's permission.
 - The wider search downloads the first 8 pages again. Acceptable for now; a cache of page texts would remove it.
 - Cancelling a cycle does not stop a search or model call already running in its thread, so the process may wait for it
   on exit (up to the model timeout). Matters when the CLI moves onto the actor runtime.

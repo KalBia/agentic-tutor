@@ -44,7 +44,6 @@ that it is trivial, take the full path.
 - Do not switch to `main`. The hooks work only on branches that contain `.claude/`. Until it reaches
   `main`, create new branches from `week2`, and afterwards from `origin/main` (`--no-track`).
 - On working branches commit and push on your own.
-- **Exception: do not push `week2`** until the user allows it (then remove this point).
 - Commits in English, following [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
   `type(scope): description`, e.g. `feat(tools): ...`, `fix(api): ...`. Breaking change: `!` after the
   type or scope, or a `BREAKING CHANGE:` footer.
