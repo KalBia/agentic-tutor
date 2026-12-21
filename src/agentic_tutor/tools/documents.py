@@ -81,7 +81,7 @@ def _source_base(source: Path | str) -> str:
 
 def _material_id(source: str, content: str) -> str:
     """Stable id, so that a file rejected in one session is recognised in the next ones."""
-    # A PDF with a broken font map can yield half of a surrogate pair.
+    # Undecodable bytes of a file name are surrogates in ``source``.
     data = f"{source}\n{content}".encode("utf-8", "surrogatepass")
     return "kurs-" + hashlib.sha256(data).hexdigest()[:16]
 
