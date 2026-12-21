@@ -7,7 +7,8 @@ Liveness:
            . (PrzekazanieMateriałów . Werdykt . [ProwadzenieLicznikaPrób . [PoprawaMateriału]])*
            . WynikUzupełnienia
 
-Safety (enforced in :class:`SupplementCycle`):
+Safety (enforced in :class:`SupplementCycle`, the registry rule in
+:meth:`ResearcherAgent.select_candidates`):
   * 0 ≤ licznikPrób ≤ 3; a new order/request resets it to 0
   * PrzekazanieMateriałów only while licznikPrób < 3
   * licznikPrób grows only after a verdict ≠ accepted for an *external* material
@@ -88,6 +89,8 @@ class SupplementCycle:
     """
 
     def __init__(self, request: SupplementRequest, candidates: Iterable[Material], *, max_attempts: int = 3):
+        if not 1 <= max_attempts <= 3:
+            raise ValueError(f"licznikPrób is limited to 3, got max_attempts={max_attempts}")
         self.request = request
         self.max_attempts = max_attempts
         self.attempts = 0  # licznikPrób
@@ -245,18 +248,6 @@ class ResearcherAgent:
                 "topic": request.topic,
             },
         )
-
-    def after_verdict(self, verdict: Verdict, material: Material, attempts: int) -> tuple[Material | None, int]:
-        """ProwadzenieLicznikaPrób and [PoprawaMateriału] after a Werdykt ≠ accepted.
-
-        Returns the material to verify next — the same one, revised — or None when
-        the cycle moves on to the next candidate, together with the new attempt count.
-        """
-        if material.source_type is SourceType.EXTERNAL:
-            attempts += 1  # ProwadzenieLicznikaPrób
-        if verdict.kind is VerdictKind.NEEDS_REVISION and attempts < self.max_attempts:
-            return self.revise(material, verdict.justification), attempts  # PoprawaMateriału
-        return None, attempts
 
     def find_candidates(self, request: SupplementRequest) -> list[Material]:
         """PoszukiwanieMateriałów: student materials first (initial order only), then search results."""

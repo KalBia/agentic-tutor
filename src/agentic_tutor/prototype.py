@@ -85,11 +85,11 @@ from agentic_tutor.agents.diagnostician import (
     InterviewPlan,
 )
 from agentic_tutor.agents.researcher import ResearcherAgent
+from agentic_tutor.agents.researcher_actor import ResearcherActor
 from agentic_tutor.agents.reviewer import (
     CourseAssessment,
     ReviewAssessment,
     ReviewerAgent,
-    verdict_from_reply,
 )
 from agentic_tutor.agents.supervisor import SessionState, SupervisorAgent
 from agentic_tutor.agents.tutor import DecisionDraft, StepDraft, TutorAgent
@@ -103,10 +103,7 @@ from agentic_tutor.ontology import (
     Material,
     Mode,
     StepDecision,
-    SupplementRequest,
-    SupplementResult,
     Termination,
-    VerdictKind,
 )
 from agentic_tutor.orchestrator import DeadLetter, MessageRecord, MessageRouter
 from agentic_tutor.orchestrator.actor import Actor
@@ -524,81 +521,6 @@ class SupervisorActor(SessionActor):
         for message in closing:
             self._send(message)
         self.finished.set_result(self.session)
-
-
-class ResearcherActor(SessionActor):
-    """Researcher (BADACZ): the supplement cycle, with every Werdykt awaited from the mailbox."""
-
-    def __init__(self, name: str, router: MessageRouter, agent: ResearcherAgent, cast: Cast) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-        self.closing: ACLMessage | None = None
-
-    def _send(self, msg: ACLMessage) -> None:
-        self.tell(msg.receiver, msg)
-
-    async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # cancel of the order's conversation
-        self.closing = msg
-
-    async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
-        """The Reviewer's ``agree`` (11.1): the Werdykt is still to come, nothing to do."""
-
-    async def on_zlecenie_uzupelnienia_bazy(self, order: ACLMessage) -> None:
-        self._send(order.reply(Performative.AGREE))
-        # ProśbaOMateriały (query-ref) / PrzekazanieCeluiMateriałów (inform), in the order's conversation.
-        query = self.agent.materials_query(self.cast.student, order.conversation_id)
-        answer = await self.ask_exchange(query, G.PRZEKAZANIE_CELU_I_MATERIALOW)
-        goal = str(answer.content["goal"])
-        request = SupplementRequest(
-            subject=self.cast.subject,
-            goal=goal,
-            topic=goal,
-            initial=True,
-            course_materials=[Material.model_validate(m) for m in answer.content.get("materials", [])],
-        )
-        self.agent.kb.remember_goal(self.cast.subject, goal)
-        result = await self.run_cycle(request)
-        # WynikUzupełnienia closes the order (11.1): inform on success, failure otherwise.
-        self._send(
-            order.reply(
-                Performative.INFORM if result.success else Performative.FAILURE,
-                result.model_dump(mode="json"),
-                gaia_protocol=G.WYNIK_UZUPELNIENIA,
-            )
-        )
-
-    async def run_cycle(self, request: SupplementRequest) -> SupplementResult:
-        """CYKL: the loop of ``ResearcherAgent.run_cycle``, with the Werdykt arriving as a message.
-
-        PrzekazanieMateriałów (request) -> agree -> Werdykt (inform), then the shared
-        verdict handling (attempt counter, revision, next candidate).
-        """
-        conversation_id = new_conversation_id(self.cast.session_id, "weryf")
-        attempts = 0  # ProwadzenieLicznikaPrób
-        verdicts = []
-        accepted: list[str] = []
-        candidates = self.agent.find_candidates(request)  # PoszukiwanieMateriałów
-        while candidates and attempts < self.agent.max_attempts:
-            material = candidates.pop(0)
-            while True:
-                message = self.agent.material_message(
-                    material, request, conversation_id, self.cast.reviewer
-                )
-                verdict = verdict_from_reply(await self.ask_exchange(message, G.WERDYKT))
-                verdicts.append(verdict)
-                if verdict.kind is VerdictKind.ACCEPTED:
-                    accepted += verdict.fragment_ids
-                    break
-                material, attempts = self.agent.after_verdict(verdict, material, attempts)
-                if material is None:
-                    break  # rejected, or out of attempts: the next candidate
-        return SupplementResult(
-            success=bool(accepted),
-            new_fragment_ids=accepted,
-            attempts=attempts,
-            verdicts=verdicts,
-        )
 
 
 class ReviewerActor(SessionActor):
@@ -1143,7 +1065,9 @@ async def run(
             if not quiet:
                 system.router.subscribe(lambda record: _print_message(out, record, exchange_of))
             agents = system.add_supervisor("agents")
-            agents.spawn(cast.researcher, ResearcherActor, researcher, cast)
+            agents.spawn(
+                cast.researcher, ResearcherActor, researcher, student=cast.student, reviewer=cast.reviewer
+            )
             agents.spawn(cast.reviewer, ReviewerActor, reviewer)
             agents.spawn(cast.diagnostician, DiagnosticianActor, diagnostician, cast)
             agents.spawn(cast.tutor, TutorActor, tutor, cast, settings)

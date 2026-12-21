@@ -78,8 +78,8 @@ Confirmed. Report: 11.2 defines `conversation-id` as the unique identifier of a 
 and ch. 5 lists ProśbaOMateriały / PrzekazanieCeluiMateriałów as its own exchange (Researcher →
 AgentStudenta, FIPA-Query), separate from the order (Nadzorca → Researcher, FIPA-Request).
 Log: #5 and #6 carry `s1-zlecenie-…`, the conversation of #3, #4, #13 and #29. Code:
-`ResearcherActor.on_zlecenie_uzupelnienia_bazy` passes `order.conversation_id` on purpose
-("in the order's conversation"), so it is a design choice, not an accident. It costs nothing
+`ResearcherActor` (since Week 2 in `agents/researcher_actor.py`) passes `order.conversation_id` on
+purpose, so it is a design choice, not an accident. It costs nothing
 for the student, who only sees messages #5 and #6 of that conversation and so can still tell
 the thread apart from `s1-wywiad-N`, `s1-tryb-…` and `s1-krok-…`. It does mean one
 conversation-id covers two protocols (fipa-request and fipa-query) and three agents, which

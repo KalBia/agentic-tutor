@@ -41,7 +41,7 @@ Timebox: 90 minutes, one person drives, the other three follow; no database and 
 ### Week 2 (9–15 Dec): implement the six agent types
 
 - [ ] Nadzorca: state machine per the 28 rules, routing, exactly-once session close, ZamknięcieSesji broadcast, durable session state (KB)
-- [ ] Researcher: candidate list, PrzekazanieMateriałów / Werdykt loop, attempt counter (max 3, external materials only), WynikUzupełnienia (MG)
+- [x] Researcher: candidate list, PrzekazanieMateriałów / Werdykt loop, attempt counter (max 3, external materials only), WynikUzupełnienia (MG)
 - [ ] Reviewer: three verdicts with justifications, BWB writes, verdict register, withdrawal on ZgłoszenieNiespójności, SymPy sandbox check (AM)
 - [ ] Diagnostyk: diagnostic interview, gap list, BWB coverage check, pre-emptive fill requests (AZ)
 - [ ] Tutor: NAUCZYCIEL step loop and MENTOR Q&A, grounding with sources only from accepted fragments (AZ)

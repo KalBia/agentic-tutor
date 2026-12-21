@@ -10,7 +10,7 @@ the code base, and lists the implementation decisions the report leaves open.
 |---|---|---|---|---|
 | AgentStudenta | STUDENT | 1 / session | `cli.py` (human interface) | — |
 | Nadzorca | LOKAJ | 1 / session | `agents/supervisor.py` | none — deterministic automaton (§10.2) |
-| Researcher | BADACZ | 1 / session | `agents/researcher.py` | material revision |
+| Researcher | BADACZ | 1 / session | `agents/researcher.py`, as an actor `agents/researcher_actor.py` | material revision |
 | Reviewer | RECENZENT | **1 / subject**, shared | `agents/reviewer.py` | verification (`REVIEWER_MODEL_NAME` may differ, §10.2) |
 | Diagnostyk | DIAGNOSTYK | 0..1 / session | `agents/diagnostician.py` | questions, analysis, gap list |
 | Tutor | NAUCZYCIEL + MENTOR | 0..1 / session | `agents/tutor.py` | learning steps, decisions, answers |
@@ -24,7 +24,7 @@ the code base, and lists the implementation decisions the report leaves open.
 |---|---|
 | BWB, Rejestr werdyktów | SQLite per subject (`TUTOR_DATA_DIR/<subject>.sqlite`); write access only via `KnowledgeBaseWriter`, held by the Reviewer. The PostgreSQL + pgvector twin (`kb/`, same safety rules enforced by the database) is not used by the agents yet |
 | Stan sesji | `SessionState` (supervisor.py) — safety of LOKAJ enforced in `set_mode()` / `close()` |
-| Licznik prób | local variable of `ResearcherAgent.run_cycle()` (D3) |
+| Licznik prób, lista kandydatów | `SupplementCycle` in `agents/researcher.py`, one object per order or request (D3) |
 | Lista luk, Krok nauki, Pytanie/Odpowiedź diagnostyczna | `SessionGraphState` (`graph/state.py`) |
 | Cel nauki | graph state; also remembered per subject so a *continued* session can reuse it |
 | Materiały niezweryfikowane | `Material`, never stored unless accepted |
@@ -74,7 +74,7 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
 | Only the Reviewer writes BWB; fragments never deleted; accepted → withdrawn only | `KnowledgeBaseWriter`, SQLite trigger |
 | werdykt ≠ zaakceptowany ⇒ uzasadnienie ≠ ∅ | `ReviewerAgent._verify_external`, `record_verdict` |
 | Course material: accept/reject only; reject only for "brak związku" / "nieczytelny" | `ReviewerAgent._verify_course` |
-| 0 ≤ licznikPrób ≤ 3; counts only external non-accepted verdicts; rejected materials never resent; point request stops at first acceptance | `ResearcherAgent.run_cycle` |
+| 0 ≤ licznikPrób ≤ 3; counts only external non-accepted verdicts; rejected materials never resent; point request stops at first acceptance | `ResearcherAgent.select_candidates()` (rejected materials) and `SupplementCycle` (the rest), used by both `ResearcherAgent.run_cycle()` and `ResearcherActor`; `Settings` refuses `MAX_ATTEMPTS` outside 1..3 |
 | Grounding: step/answer sources ⊆ accepted BWB fragments, ≠ ∅ | `TutorAgent` sets `sources` from the fragments it was given; withdrawn fragments filtered out |
 | Failed gap/question supplement does not end the session (D1) | `teacher_next`, `mentor` |
 
@@ -93,7 +93,10 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
 4. **Coverage** (`pokrycie(l, BWB)`) is a keyword-overlap score with threshold
    `coverage_min_score`. Replace with embeddings / a vector index.
 5. **Already-known sources** are skipped by the Researcher, in addition to
-   registry rejections, so accepted materials are not re-verified (§9.1).
+   registry rejections, so accepted materials are not re-verified (§9.1). A course file is
+   known only when its content is the same too, because its source is just a file name. Course
+   materials have an id derived from source and content, so a rejected file is recognised in
+   later sessions; as the registry is kept per subject, it is then skipped for every goal.
 6. **In-process agents.** Agents are Python objects exchanging `ACLMessage`s
    synchronously inside one LangGraph run; there is no message bus. Moving to a
    FIPA platform (e.g. SPADE) means turning each `handle_*` method into a behaviour.
@@ -109,6 +112,17 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    `conversation-id` instead of opening its own conversation, which ties the request to the
    order but makes one conversation-id cover two protocols and three agents. It is the one
    deviation of the prototype's log from Report B (chapter 11.2); to confirm with the team.
+9. **An initial order also succeeds when BWB already covers the goal** (`already_covered` in
+   WynikUzupełnienia, no new fragments). The report allows success only after an acceptance in
+   the current cycle, but known materials are not verified again (decision 5), so every new
+   session of a well covered subject would end with porażka, against D4 and §9.1. Coverage is
+   the keyword score of decision 4, so a related goal may count as covered; the session then
+   goes on and the gaps are reported one by one. Point requests follow the report. To confirm
+   with the team.
+10. **A verification that could not be done is not an attempt.** A model error, or `refuse` /
+   `failure` from the Reviewer, drops the material without raising licznikPrób (D3: an attempt
+   ends with a verdict). Three such failures in a row, or a Reviewer that does not answer, end
+   the cycle; `error` in WynikUzupełnienia names the cause.
 
 ## TODO
 

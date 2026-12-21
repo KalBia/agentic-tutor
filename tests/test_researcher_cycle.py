@@ -268,3 +268,5 @@ def test_course_material_is_never_revised():
 def test_attempt_limit_of_the_report_cannot_be_exceeded(value):
     with pytest.raises(ValueError, match="MAX_ATTEMPTS"):
         Settings(max_attempts=value)
+    with pytest.raises(ValueError, match="max_attempts"):
+        SupplementCycle(request(), [], max_attempts=value)

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-21
 - **Branch:** `feat/researcher` (from `week2`)
-- **Status:** in progress
+- **Status:** done
 
 ## Summary
 The supplement cycle (candidate list, PrzekazanieMateriałów / Werdykt loop, attempt counter, WynikUzupełnienia)
@@ -84,7 +84,7 @@ are never matched, blocking search and model calls on the event loop, a second c
     revision, refuse / failure of the Reviewer and of the student, timeout, late Werdykt, stop with a message waiting in
     the mailbox, close while waiting for the student and for the Werdykt, two requests in a
     row, no leaked tasks.
-- [ ] **Stage 4: prototype and documentation.**
+- [x] **Stage 4: prototype and documentation.**
   - `prototype.py`: use the new actor, delete its own `ResearcherActor`; delete `after_verdict()`.
   - `docs/design.md`: traceability, safety table, decision 5, new decisions (success for a covered goal, technical
     failures); `docs/plan.md`: tick the Researcher item; `docs/prototype-verification.md`: the class has moved.
@@ -119,11 +119,19 @@ are never matched, blocking search and model calls on the event loop, a second c
   the threaded revision had no test; added, and checked by breaking the code on purpose. Also: an order interrupted by a
   stop is dead-lettered, late replies to ProśbaOMateriały are ignored, a `refuse` / `failure` is named in the log, and
   a ŻądanieUzupełnienia can no longer claim to be an initial order.
+- 2026-12-21, stage 4: done. The prototype's log is identical before and after (31 messages, ids masked). Review: OK, one
+  wrong entry in the safety table, fixed.
+- 2026-12-21, final review: changes needed. The stage 2 fix for broken PDF characters covered only the id, so such chunks
+  still failed later and three of them ended the cycle; the text is now cleaned in the parser. `SupplementCycle` also
+  checks the limit of 3 itself. No remark rejected.
 
 ## Left open
 - `week2` must not be pushed yet and this branch contains its commit, so `feat/researcher` stays local until the
   user allows a push.
 - The wider search downloads the first 8 pages again. Acceptable for now; a cache of page texts would remove it.
+- Cancelling a cycle does not stop a search or model call already running in its thread, so the process may wait for it
+  on exit (up to the model timeout). Matters when the CLI moves onto the actor runtime.
+- Not run: the `pg` tests (no database, `kb/` unchanged), a real model, real web search.
 - For the Reviewer actor (AM): it must answer `failure` when the model fails (today it is restarted and stays silent, so
   the Researcher waits until `verdict_timeout`), and it must not block the event loop. If it writes to the knowledge
   base from a thread, `KnowledgeBase` needs a lock on reads too.
