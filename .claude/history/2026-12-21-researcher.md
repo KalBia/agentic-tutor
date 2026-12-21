@@ -124,14 +124,15 @@ are never matched, blocking search and model calls on the event loop, a second c
 - 2026-12-21, final review: changes needed. The stage 2 fix for broken PDF characters covered only the id, so such chunks
   still failed later and three of them ended the cycle; the text is now cleaned in the parser. `SupplementCycle` also
   checks the limit of 3 itself. No remark rejected.
+- 2026-12-21, after the task: merged into the local `week2` (fast-forward). All 35 `pg` tests passed on PostgreSQL 19 in a
+  temporary container.
 
 ## Left open
-- `week2` must not be pushed yet and this branch contains its commit, so `feat/researcher` stays local until the
-  user allows a push.
+- Neither `week2` nor `feat/researcher` is pushed; both wait for the user's permission.
 - The wider search downloads the first 8 pages again. Acceptable for now; a cache of page texts would remove it.
 - Cancelling a cycle does not stop a search or model call already running in its thread, so the process may wait for it
   on exit (up to the model timeout). Matters when the CLI moves onto the actor runtime.
-- Not run: the `pg` tests (no database, `kb/` unchanged), a real model, real web search.
+- Not run: a real model, real web search, the Researcher on the PostgreSQL knowledge base.
 - For the Reviewer actor (AM): it must answer `failure` when the model fails (today it is restarted and stays silent, so
   the Researcher waits until `verdict_timeout`), and it must not block the event loop. If it writes to the knowledge
   base from a thread, `KnowledgeBase` needs a lock on reads too.
