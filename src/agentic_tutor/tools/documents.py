@@ -25,6 +25,7 @@ __all__ = [
     "MaterialError",
     "expand_paths",
     "load_course_materials",
+    "load_named_material",
 ]
 
 
@@ -65,6 +66,13 @@ def load_course_materials(
             text = parse_document(source, client=client)
             materials += _materials(text, _document_name(source), _source_base(source), max_chars, overlap)
     return materials
+
+
+def load_named_material(path: Path, name: str) -> list[Material]:
+    """Course materials from the file ``path``, cited as ``name``: an upload is saved under a
+    generated name, but the student should see their own."""
+    settings = {"max_chars": MAX_CHUNK_CHARS, "overlap": DEFAULT_OVERLAP}
+    return _materials(parse_document(path), name, name, **settings)
 
 
 def _document_name(source: Path | str) -> str:

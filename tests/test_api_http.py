@@ -43,7 +43,8 @@ def test_upload_parses_good_files(client):
     assert files[0]["name"] == "wyklad.md"
     assert files[0]["status"] == "ok"
     assert files[0]["chunk_count"] >= 2
-    assert files[1] == {"name": "notatki.txt", "status": "ok", "chunk_count": 1, "error": None}
+    assert (files[1]["name"], files[1]["status"], files[1]["chunk_count"]) == ("notatki.txt", "ok", 1)
+    assert files[0]["id"] and files[1]["id"] and files[0]["id"] != files[1]["id"]
 
 
 def test_upload_reports_bad_files_next_to_good_ones(client):
@@ -60,7 +61,8 @@ def test_upload_reports_bad_files_next_to_good_ones(client):
     assert response.status_code == 200
     files = response.json()["files"]
     assert [f["status"] for f in files] == ["ok", "error", "error", "error", "error"]
-    assert all(f["chunk_count"] == 0 and f["error"] for f in files[1:])
+    assert all(f["chunk_count"] == 0 and f["error"] and f["id"] is None for f in files[1:])
+    assert [f["code"] for f in files[1:]] == ["unsupported_type", "unreadable", "unreadable", "no_text"]
     assert ".png" in files[1]["error"]
     assert "pdf" in files[2]["error"].lower()  # parser-specific message
     assert "utf-8" in files[3]["error"].lower()  # UTF-8 decoding failure
@@ -70,12 +72,12 @@ def test_upload_reports_bad_files_next_to_good_ones(client):
 async def test_parsing_an_upload_does_not_block_other_requests(monkeypatch):
     started, release = threading.Event(), threading.Event()
 
-    def slow_parser(paths):  # stands in for a large PDF / PPTX
+    def slow_parser(path, name):  # stands in for a large PDF / PPTX
         started.set()
         assert release.wait(2), "the test did not release the parser"
         return [object()]
 
-    monkeypatch.setattr(app_module, "load_course_materials", slow_parser)
+    monkeypatch.setattr(app_module, "load_named_material", slow_parser)
     transport = httpx.ASGITransport(app=create_app(static_dir=Path("does-not-exist")))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         upload = asyncio.create_task(
@@ -94,7 +96,7 @@ def test_too_large_request_is_refused_before_it_is_parsed(client, monkeypatch):
     monkeypatch.setattr(app_module, "MAX_UPLOAD_FILES", 1)
     monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 1000)
     monkeypatch.setattr(app_module, "MULTIPART_OVERHEAD", 1000)
-    monkeypatch.setattr(app_module, "load_course_materials", lambda paths: pytest.fail("parsed"))
+    monkeypatch.setattr(app_module, "load_named_material", lambda *args: pytest.fail("parsed"))
     response = client.post(
         "/api/materials",
         files=[("files", ("duzy.md", b"x" * 5000, "text/markdown"))],
@@ -113,7 +115,7 @@ def test_upload_rejects_oversized_file(client, monkeypatch):
     (report,) = response.json()["files"]
     assert report["status"] == "error"
     assert report["chunk_count"] == 0
-    assert report["error"] == "file too large: more than 64 bytes"
+    assert (report["code"], report["error"]) == ("too_large", "file too large: more than 64 bytes")
 
 
 def test_upload_rejects_too_many_files(client, monkeypatch):
@@ -141,12 +143,8 @@ def test_upload_valid_pdf(client):
         files=[("files", ("wyklad.pdf", _minimal_pdf(), "application/pdf"))],
     )
     assert response.status_code == 200
-    assert response.json()["files"][0] == {
-        "name": "wyklad.pdf",
-        "status": "ok",
-        "chunk_count": 1,
-        "error": None,
-    }
+    (report,) = response.json()["files"]
+    assert (report["name"], report["status"], report["chunk_count"]) == ("wyklad.pdf", "ok", 1)
 
 
 def _minimal_pdf() -> bytes:

@@ -126,18 +126,22 @@ def spawn_session(
     agents: SessionAgents,
     store: SessionStore,
     *,
+    goal: str | None = None,
     pauses: tuple[float, ...] = MODEL_RETRY_PAUSES,
 ) -> ActorSession:
     """Start the actors of one session, and the Reviewer of its subject unless it is running.
 
-    Sessions of one subject must be built with the same ``kb`` and ``reviewer``. The session
-    always starts anew: a snapshot left under its id by another process is discarded.
+    Sessions of one subject must be built with the same ``kb``; the Reviewer that is already
+    running serves them all. The session always starts anew: a snapshot left under its id by another process is discarded.
+    ``goal`` is for a continued session; without it, it has the last goal of the subject.
     """
     _spawn_reviewer(system, agents)
     session = ActorSession(system, agents.session_id)  # raises when this session is running
     store.discard(agents.session_id)
     # Of a continued session. In a new one the student gives the goal to the Researcher.
-    goal = LearningGoal(subject=agents.subject, description=agents.kb.goal(agents.subject) or "")
+    learning_goal = LearningGoal(
+        subject=agents.subject, description=goal or agents.kb.goal(agents.subject) or ""
+    )
     names = {
         "student": agents.student_name,
         "researcher": agents.researcher.name,
@@ -149,7 +153,7 @@ def spawn_session(
         agents.researcher,
         student=agents.student_name,
         reviewer=agents.reviewer.name,
-        goal=goal,
+        goal=learning_goal,
         pauses=pauses,
     )
     session.node.spawn(
@@ -157,7 +161,7 @@ def spawn_session(
         DiagnosticianActor,
         agents.diagnostician,
         subject=agents.subject,
-        goal=goal,
+        goal=learning_goal,
         pauses=pauses,
         **names,
     )
