@@ -398,9 +398,17 @@ def test_factory_uses_the_web_search_when_provider_and_key_are_set(provider, fie
     search.close()
 
 
+def test_printed_settings_do_not_show_the_keys():
+    names = ("api_key", "tavily_api_key", "brave_api_key", "embeddings_api_key")
+    settings = Settings(**{name: f"secret-{name}" for name in names})
+    assert settings.tavily_api_key == "secret-tavily_api_key"
+    assert "secret" not in repr(settings)
+
+
 def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("SEARCH_PROVIDER", "Brave")
     monkeypatch.setenv("BRAVE_API_KEY", "k")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)  # the developer may have one
     monkeypatch.setenv("SEARCH_TIMEOUT", "7")
     monkeypatch.setenv("CHUNK_MAX_CHARS", "900")
     monkeypatch.setenv("CHUNK_OVERLAP", "100")
