@@ -292,7 +292,7 @@ async def test_requests_do_not_interleave_and_the_model_does_not_block_the_event
             first, second = s.verify(material("c", "1")), s.verify(material("d", "2"))
         else:
             first, second = (s.report(f.id) for f in saved)
-        await wait_until(tool.started.is_set)
+        await wait_until(lambda: tool.started.is_set() and s.sender.received)
         assert len(s.sender.received) == 1  # the second request waits in the mailbox
         tool.release.set()
         answers = await s.answers(4)
