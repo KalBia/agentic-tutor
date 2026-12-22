@@ -91,7 +91,7 @@ export const Confirm = ({ open, onOpenChange, title, children, confirm, onConfir
             <AlertDialog.Description render={<p />}>{children}</AlertDialog.Description>
           </div>
           <div className="bar">
-            <AlertDialog.Close className="btn quiet">Wróć</AlertDialog.Close>
+            <AlertDialog.Close className="btn quiet">Zostań w sesji</AlertDialog.Close>
             <button
               type="button"
               className="btn bad"

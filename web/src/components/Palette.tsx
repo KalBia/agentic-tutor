@@ -137,6 +137,7 @@ function useGroups(query: string): Group[] {
     { label: "Czy chodziło o", items: all.filter((s) => maybe.includes(s.subject)).map(subjectHit) },
     { label: query ? "Przedmioty" : "Ostatnie przedmioty", items: found.map(subjectHit) },
     { label: "Cele", items: goals },
-    { label: "Dodaj", items: isNew ? [add] : [] },
+    // Said above the only thing left to choose.
+    { label: found.length || maybe.length || goals.length ? "Dodaj" : "Nic nie znaleźliśmy", items: isNew ? [add] : [] },
   ].filter((group) => group.items.length > 0);
 }

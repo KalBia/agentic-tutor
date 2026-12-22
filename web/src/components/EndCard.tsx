@@ -1,8 +1,9 @@
 import { Check, CircleAlert, Download, Flag, WifiOff, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { toast, useApp } from "../app";
 import { saveNotes } from "../notes";
 import type { Session } from "../session";
+import { plural } from "../text";
 import { Rich } from "./Rich";
 
 type End = {
@@ -17,6 +18,7 @@ export function EndCard({ session }: { session: Session }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const { tone, icon: Icon, title, text, buttons } = useEnd(session);
+  const mastered = session.ending === "achieved" ? masteredQuestions(session) : [];
   const conversation = session.entries.some((entry) => entry.kind === "tutor");
   return (
     <div className={`end in ${tone}`}>
@@ -27,9 +29,24 @@ export function EndCard({ session }: { session: Session }) {
         <h1 tabIndex={-1} ref={heading}>
           {title}
         </h1>
-        <p>{text}</p>
+        {!mastered.length && <p>{text}</p>}
       </div>
-      <Summary session={session} />
+      <Skipped session={session} />
+      {mastered.length > 0 && (
+        <div>
+          <p>{text}</p>
+          <ul className="sum">
+            {mastered.map((question) => (
+              <li key={question}>
+                <Check size={18} className="is-ok" aria-hidden="true" />
+                <div>
+                  <Rich text={question} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="acts">
         {buttons.map(([label, run], n) => (
           <button key={label} type="button" className={`btn ${n ? "line" : "main"}`} onClick={run}>
@@ -57,6 +74,7 @@ export function EndCard({ session }: { session: Session }) {
   );
 }
 
+/** The page knows questions and decisions; it is never told the names of mastered topics. */
 const masteredQuestions = (s: Session) => [
   ...new Set(s.entries.flatMap((e) => (e.kind === "feedback" && e.decision === "opanowana" ? [e.question] : []))),
 ];
@@ -64,27 +82,16 @@ const skippedTopics = (s: Session) => [
   ...new Set(s.entries.flatMap((e) => (e.kind === "gap" && e.cause !== "question" ? [e.topic] : []))),
 ];
 
-/** The page knows questions and decisions; it is never told the names of mastered topics. */
-function Summary({ session }: { session: Session }) {
+function Skipped({ session }: { session: Session }) {
   const { goHome } = useApp();
-  const mastered = session.ending === "achieved" ? masteredQuestions(session) : [];
-  const skipped = skippedTopics(session);
-  if (!mastered.length && !skipped.length) return null;
-  const item = (key: string, tone: string, Icon: LucideIcon, content: ReactNode, n: number) => (
-    <li key={key} style={{ animationDelay: `${0.35 + Math.min(n, 6) * 0.06}s` }}>
-      <Icon size={18} className={tone} aria-hidden="true" />
-      <div>{content}</div>
-    </li>
-  );
+  const topics = skippedTopics(session);
+  if (!topics.length) return null;
   return (
     <ul className="sum">
-      {mastered.map((question, n) => item(question, "is-ok", Check, <Rich text={question} />, n))}
-      {skipped.map((topic, n) =>
-        item(
-          topic,
-          "is-warn",
-          Flag,
-          <>
+      {topics.map((topic) => (
+        <li key={topic}>
+          <Flag size={18} className="is-warn" aria-hidden="true" />
+          <div>
             Pominięty temat: {topic}.{" "}
             <button
               type="button"
@@ -93,10 +100,9 @@ function Summary({ session }: { session: Session }) {
             >
               Ucz się go osobno
             </button>
-          </>,
-          mastered.length + n,
-        ),
-      )}
+          </div>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -121,9 +127,18 @@ function useEnd(s: Session): End {
   switch (s.ending!) {
     case "achieved": {
       const buttons: End["buttons"] = [["Wybierz kolejny cel", other[1]], home];
+      const skipped = skippedTopics(s).length;
       if (masteredQuestions(s).length)
-        return { tone: "ok", icon: Check, title: "Cel osiągnięty", text: "Na te pytania już umiesz odpowiedzieć:", buttons };
-      if (skippedTopics(s).length)
+        return {
+          tone: "ok",
+          icon: Check,
+          title: skipped
+            ? `Cel osiągnięty, ${plural(skipped, "temat pominięty", "tematy pominięte", "tematów pominiętych")}`
+            : "Cel osiągnięty",
+          text: "Na te pytania już umiesz odpowiedzieć:",
+          buttons,
+        };
+      if (skipped)
         return {
           tone: "warn",
           icon: Flag,

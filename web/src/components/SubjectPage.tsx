@@ -85,9 +85,8 @@ function Head({ subject: { subject: name, goals } }: { subject: Subject }) {
       <div className="tools">
         <button
           type="button"
-          className="icon"
-          aria-pressed={pinned}
-          aria-label="Przypnij przedmiot"
+          className={`icon ${pinned ? "on" : ""}`}
+          aria-label={pinned ? "Odepnij przedmiot" : "Przypnij przedmiot"}
           title={pinned ? "Odepnij" : "Przypnij"}
           onClick={() => togglePin(name)}
         >

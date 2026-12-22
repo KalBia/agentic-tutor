@@ -2375,3 +2375,49 @@ body:has(.shell) .toasts {
   justify-items: end;
   gap: 6px;
 }
+
+.icon.on {
+  color: var(--ac);
+}
+
+/* The fade above the field must not cover its frame. */
+.say::before {
+  top: -38px;
+}
+
+.say form:focus-within,
+.compose:focus-within {
+  box-shadow: var(--sh2), 0 0 0 2px var(--ac);
+}
+
+.end p + .sum {
+  margin-top: 12px;
+}
+
+.pic .ln {
+  font-weight: 560;
+}
+
+.hint.later {
+  display: block;
+}
+
+/* Under the dialogs, and next to the conversation where there is room. */
+.toasts {
+  z-index: 28;
+}
+
+@media (min-width: 1240px) {
+  body:has(.session) .toasts {
+    left: auto;
+    right: 16px;
+    translate: none;
+    max-width: 236px;
+    justify-items: end;
+  }
+}
+
+/* Only the newest one is shown (limit of Toast.Provider). */
+.toast[data-limited] {
+  display: none;
+}

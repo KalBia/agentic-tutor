@@ -21,7 +21,7 @@ export const GAP: Record<Cause, (topic: string) => { title: string; text: string
   }),
   question: () => ({
     title: "Nie ma tego w sprawdzonych materiałach",
-    text: "Szukaliśmy też nowych źródeł. Zapytaj inaczej albo o inny temat.",
+    text: "Szukaliśmy też nowych źródeł. Zapytaj inaczej albo dodaj własne materiały razem z nowym celem.",
   }),
 };
 

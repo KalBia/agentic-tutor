@@ -6,7 +6,6 @@ import { sourceLabels } from "../text";
 import type { SessionControls } from "../useSession";
 import { Orb } from "./Bits";
 import { Conversation, Elapsed } from "./Conversation";
-import { Rich } from "./Rich";
 
 type Props = {
   session: Session;
@@ -69,8 +68,9 @@ export function SessionPage({ session: s, controls, onEnd, onBack, onClose }: Pr
 
 function Stages({ session: s }: { session: Session }) {
   const names = ["Materiały", "Tryb"];
-  if (s.phase === "asking") names.push("Pytania");
-  if (s.phase === "interview" || s.phase === "learning") names.push("Diagnoza", "Nauka");
+  const chosen = s.phase !== "materials" && s.phase !== "mode";
+  if (s.phase === "interview" || s.phase === "learning") names.push("Diagnoza");
+  names.push(s.phase === "asking" ? "Pytania" : "Nauka");
   const now = { materials: 0, mode: 1, interview: 2, learning: 3, asking: 2 }[s.phase];
   return (
     <ol className="steps" aria-label="Etapy sesji">
@@ -81,7 +81,7 @@ function Stages({ session: s }: { session: Session }) {
             key={name}
             className={`${done ? "done" : ""} ${n === now ? "now" : ""} ${s.waiting && !s.ending ? "busy" : ""}`}
             aria-current={n === now ? "step" : undefined}
-            data-t={`${name}, etap ${n + 1} z ${names.length}`}
+            data-t={chosen ? `${name}, etap ${n + 1} z ${names.length}` : name} // their number depends on the mode
           >
             {name}
           </li>
@@ -187,11 +187,12 @@ function ModeChoice({ onChoose }: { onChoose: (mode: "TUT" | "MUT") => void }) {
       <div className="modes">
         <button type="button" className="mode" onClick={() => onChoose("TUT")}>
           <span className="pic" aria-hidden="true">
-            <span className="ln">Wystarczy znaleźć bieguny w środku i dodać ich residua.</span>
-            <span className="ln f">
-              <Rich text={"$\\oint_C f\\,dz = 2\\pi i \\sum_k \\operatorname{Res}_k$"} flat />
+            <span className="ln">Krótkie wyjaśnienie</span>
+            <span className="ln">Pytanie na sprawdzenie</span>
+            <span className="tag">
+              <Check size={13} />
+              Ocena odpowiedzi
             </span>
-            <span className="tag">Sprawdź się</span>
           </span>
           <span>
             <b>
@@ -205,11 +206,11 @@ function ModeChoice({ onChoose }: { onChoose: (mode: "TUT" | "MUT") => void }) {
         </button>
         <button type="button" className="mode" onClick={() => onChoose("MUT")}>
           <span className="pic" aria-hidden="true">
-            <span className="bub">Kiedy residuum jest zerem?</span>
-            <span className="ln">Gdy w szeregu Laurenta nie ma wyrazu z potęgą −1.</span>
+            <span className="bub">Twoje pytanie</span>
+            <span className="ln">Odpowiedź tutora</span>
             <span className="tag s">
               <FileText size={13} />
-              wyklad.md
+              Źródło
             </span>
           </span>
           <span>

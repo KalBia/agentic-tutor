@@ -112,7 +112,7 @@ export function App() {
 
   return (
     <AppContext value={app}>
-      <Toast.Provider toastManager={toasts}>
+      <Toast.Provider toastManager={toasts} limit={1}>
         {session && (onSessionPage || !safeToDrop) ? (
           <SessionPage
             session={session}
@@ -270,20 +270,28 @@ function useNotifications(s: Session | null) {
     for (const [id, { state }] of Object.entries(reports ?? {})) {
       const was = seen.current[id]?.state;
       if (was !== "checking" || state === "checking" || s?.ending) continue;
+      // One fragment may be the source of several steps.
+      const chips = [...document.querySelectorAll<HTMLElement>(`[data-fragment="${CSS.escape(id)}"]`)];
+      if (chips.some(isInView)) continue; // the source itself shows the result
       const sources = s?.entries.flatMap((e) => (e.kind === "tutor" ? e.sources : [])) ?? [];
       const name = sourceLabel(sources.find((x) => x.id === id)?.source ?? "");
       const result = { withdrawn: "Wycofano", refused: "Już wycofane", kept: "Bez zmian", failed: "Nie udało się sprawdzić" };
       toast(`${result[state]}: ${name}`, {
         label: "Zobacz",
         run: () => {
-          const chip = document.querySelector<HTMLElement>(`[data-fragment="${CSS.escape(id)}"]`);
-          chip?.scrollIntoView({ block: "center" });
-          chip?.click();
+          chips.at(-1)?.scrollIntoView({ block: "center" });
+          chips.at(-1)?.click();
         },
       });
     }
     seen.current = reports ?? {};
   }, [reports, s?.ending, s?.entries]);
+}
+
+function isInView(element: HTMLElement): boolean {
+  const { top, bottom } = element.getBoundingClientRect();
+  const view = element.closest(".scroll")?.getBoundingClientRect();
+  return !!view && top >= view.top && bottom <= view.bottom;
 }
 
 function Toasts() {

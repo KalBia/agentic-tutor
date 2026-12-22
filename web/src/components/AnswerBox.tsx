@@ -20,9 +20,9 @@ export function AnswerBox({ text, setText, label, placeholder, disabled, onSend,
   const field = useRef<HTMLTextAreaElement>(null);
   const empty = !text.trim();
 
-  // On a phone the keyboard would cover the question.
+  // On a phone the keyboard would cover the question. Not by role: a toast is a dialog too.
   useEffect(() => {
-    if (!disabled && !touch && !document.querySelector("[role=dialog], [role=alertdialog]"))
+    if (!touch && !document.querySelector(".dialog, .pop"))
       field.current?.focus({ preventScroll: true });
   }, [disabled]);
 
@@ -99,7 +99,9 @@ export function AnswerBox({ text, setText, label, placeholder, disabled, onSend,
           </span>
         </div>
       </form>
-      <p className="hint">Enter wysyła, Shift + Enter zaczyna nową linię</p>
+      <p className={`hint ${disabled && !empty ? "later" : ""}`}>
+        {disabled && !empty ? "Wyślesz, gdy tutor skończy" : "Enter wysyła, Shift + Enter zaczyna nową linię"}
+      </p>
     </div>
   );
 }
