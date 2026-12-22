@@ -45,7 +45,7 @@ function Results({ onDone }: { onDone: () => void }) {
       <label className="field">
         <Search size={20} aria-hidden="true" />
         <span className="sr">Szukaj przedmiotu lub celu</span>
-        <Autocomplete.Input placeholder="Szukaj przedmiotu lub celu" />
+        <Autocomplete.Input placeholder="Szukaj przedmiotu lub celu" maxLength={200} />
       </label>
       <Autocomplete.List className="hits">
         {(group: Group) => (

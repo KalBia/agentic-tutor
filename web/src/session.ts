@@ -132,7 +132,7 @@ function receive(s: Session, m: ServerMessage): Session {
     case "gap":
       if (m.cause === "goal") return s; // session_closed follows and says it all
       if (m.cause === "question") return answered(s, m.id, { kind: "gap", cause: m.cause, topic: m.topic });
-      return add(s, { kind: "gap", cause: m.cause, topic: m.topic });
+      return { ...add(s, { kind: "gap", cause: m.cause, topic: m.topic }), searching: false };
     case "inconsistency_result":
       return withReport(s, m.fragment_id, { state: m.outcome, text: m.text });
     case "session_closed":
@@ -167,6 +167,7 @@ const withReport = (s: Session, fragmentId: string, report: Report): Session => 
 function refused(s: Session, reason: string, about: string | null): Session {
   if (reason === "unknown_material") return end(s, "missing_files");
   if (reason === "unknown_goal") return end(s, "missing_goal");
+  if (!ready(s) && !s.requestedEnd) return end(s, "broken"); // the session was not started
   if (about && s.reports[about]) return withReport(s, about, { state: "failed", text: "" });
   return answered(s, about, { kind: "failed", question: s.asked?.text ?? "" });
 }

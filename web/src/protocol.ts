@@ -44,6 +44,7 @@ export type FileReport = { name: string; status: "ok" | "error"; id: string | nu
 // Keep in sync with SUPPORTED_SUFFIXES in src/agentic_tutor/tools/parsers.py (checked by a test).
 export const ACCEPTED_EXTENSIONS = [".txt", ".md", ".pdf", ".pptx", ".html", ".htm"];
 export const MAX_UPLOAD_MB = 10;
+export const MAX_FILES = 100; // of one session, StartSession.materials
 
 async function get<T>(url: string): Promise<T> {
   const response = await fetch(url);

@@ -16,7 +16,17 @@ export function toMarkdown(text: string): string {
     .trim();
 }
 
+// "z_0", "a_{-1}" and "(z - z_0)^2", which some models write as plain text. One letter and a short
+// index, so that names of files and variables stay as they are.
+const INDEX = String.raw`(?:\{[^{}\n]{1,12}\}|-?\d+|[A-Za-z])`;
+const LETTER = String.raw`(?<![\p{L}\p{N}_\\^/.])[A-Za-z](?:[_^]${INDEX})+`;
+const BRACKET = String.raw`(?<=[)\]])\^${INDEX}`;
+const PLAIN_FORMULA = new RegExp(String.raw`(?:${LETTER}|${BRACKET})(?![\p{L}\p{N}_])`, "gu");
+
+const asFormula = (text: string) => "$" + text.replace(/([_^])(-?\d+)/g, "$1{$2}") + "$";
+
 const prose = (text: string) =>
   text
     .replace(/\$/g, "\\$") // a lone dollar would open a formula
+    .replace(PLAIN_FORMULA, asFormula)
     .replace(/(?<=[\p{L}\p{N})\]])\*(?=[\p{L}\p{N}([\\-])/gu, "\\*"); // 2*x*y is a product, not emphasis

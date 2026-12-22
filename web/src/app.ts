@@ -4,7 +4,7 @@ import { Toast } from "@base-ui/react/toast";
 import { createContext, useContext } from "react";
 import type { FileError, Subject } from "./protocol";
 
-export type DraftFile = { key: number; name: string; id: string | null; state: "busy" | "ok" | "failed" | FileError };
+export type DraftFile = { key: number; name: string; id: string | null; state: "busy" | "ok" | "failed" | "too_many" | FileError };
 /** A goal being written. It outlives the page it was started on. */
 export type Draft = { subject: string; text: string; files: DraftFile[] };
 export type Library = { subjects: Subject[]; state: "loading" | "ready" | "failed"; reload: () => void };

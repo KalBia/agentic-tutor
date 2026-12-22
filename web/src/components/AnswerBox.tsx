@@ -5,6 +5,8 @@ import { touch } from "../text";
 const SYMBOLS = [..."∫∮∑∂√π∞²³ⁿ", "⁻¹", ..."₀₁₂ₙ₋≤≥≠±→∈αλφω"];
 
 type Props = {
+  text: string;
+  setText: (text: string) => void;
   label: string;
   placeholder: string;
   disabled: boolean; // the student may already write, but not send
@@ -13,8 +15,7 @@ type Props = {
   hidden?: ReactNode; // the question that is out of sight, and the way back to it
 };
 
-export function AnswerBox({ label, placeholder, disabled, onSend, onDontKnow, hidden }: Props) {
-  const [text, setText] = useState("");
+export function AnswerBox({ text, setText, label, placeholder, disabled, onSend, onDontKnow, hidden }: Props) {
   const [symbols, setSymbols] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const empty = !text.trim();

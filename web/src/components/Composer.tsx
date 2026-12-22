@@ -2,7 +2,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { ArrowRight, BookOpen, ChevronDown, CircleAlert, FileText, LoaderCircle, Paperclip, Plus, Search, X } from "lucide-react";
 import { useRef, useState, type SubmitEvent } from "react";
 import { useApp, type DraftFile } from "../app";
-import { ACCEPTED_EXTENSIONS, MAX_UPLOAD_MB } from "../protocol";
+import { ACCEPTED_EXTENSIONS, MAX_FILES, MAX_UPLOAD_MB } from "../protocol";
 import { fits, near, sameName, similar } from "../search";
 import { touch, upperFirst } from "../text";
 import { Marked, Orb } from "./Bits";
@@ -13,6 +13,7 @@ const PROBLEM: Record<Exclude<DraftFile["state"], "ok" | "busy">, string> = {
   too_large: `Ma ponad ${MAX_UPLOAD_MB} MB.`,
   unreadable: "Nie udało się go odczytać.",
   no_text: "Nie ma w nim tekstu. Zamień skan na PDF z tekstem.",
+  too_many: `Najwyżej ${MAX_FILES} plików naraz.`,
   failed: "Nie udało się go wysłać. Dodaj go jeszcze raz.",
 };
 

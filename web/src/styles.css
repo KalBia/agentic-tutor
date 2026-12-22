@@ -2369,3 +2369,9 @@ body:has(.shell) .toasts {
     overflow: visible;
   }
 }
+
+.unsent {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}

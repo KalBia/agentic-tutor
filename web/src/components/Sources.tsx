@@ -5,7 +5,8 @@ import { useRef, useState, type SubmitEvent } from "react";
 import { toast } from "../app";
 import type { Source } from "../protocol";
 import type { Report } from "../session";
-import { readSource, sourceLabel } from "../text";
+import { readSource, sourceLabels } from "../text";
+import { Rich } from "./Rich";
 
 type Look = { title: string; text: (reason: string) => string; look: string };
 const STATE: Record<Report["state"], Look> = {
@@ -33,16 +34,19 @@ type Props = {
   reports: Record<string, Report>;
   onReport: ((fragmentId: string, description: string) => void) | null; // null after the end
 };
-export const Sources = ({ sources, reports, onReport }: Props) => (
-  <>
-    {sources.map(({ id, source }) => (
-      <SourceChip key={id} id={id} source={source} report={reports[id]} onReport={onReport} />
-    ))}
-  </>
-);
+export function Sources({ sources, reports, onReport }: Props) {
+  const names = sourceLabels(sources.map(({ source }) => source));
+  return (
+    <>
+      {sources.map(({ id, source }, n) => (
+        <SourceChip key={id} id={id} source={source} name={names[n]} report={reports[id]} onReport={onReport} />
+      ))}
+    </>
+  );
+}
 
-type ChipProps = { id: string; source: string; report?: Report; onReport: Props["onReport"] };
-function SourceChip({ id, source, report, onReport }: ChipProps) {
+type ChipProps = { id: string; source: string; name: string; report?: Report; onReport: Props["onReport"] };
+function SourceChip({ id, source, name, report, onReport }: ChipProps) {
   const [open, setOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
@@ -60,7 +64,7 @@ function SourceChip({ id, source, report, onReport }: ChipProps) {
           ) : (
             <FileText size={15} aria-hidden="true" />
           )}
-          <span className="cutoff">{sourceLabel(source)}</span>
+          <span className="cutoff">{name}</span>
           {state?.look === "out" && <X className="mark" size={15} aria-hidden="true" />}
           {state?.look === "kept" && <Check className="mark" size={15} aria-hidden="true" />}
           {state?.look === "fail" && <CircleAlert className="mark" size={15} aria-hidden="true" />}
@@ -75,7 +79,7 @@ function SourceChip({ id, source, report, onReport }: ChipProps) {
                 {report && state && (
                   <div>
                     <b>{state.title}</b>
-                    <p>{state.text(report.text)}</p>
+                    <Rich text={state.text(report.text)} />
                   </div>
                 )}
                 {(url || canReport) && (
@@ -106,12 +110,13 @@ function SourceChip({ id, source, report, onReport }: ChipProps) {
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      <Dialog.Root open={reporting && !!onReport} onOpenChange={setReporting}>
+      <Dialog.Root open={reporting} onOpenChange={setReporting}>
         <Dialog.Portal>
           <Dialog.Backdrop className="backdrop" />
           <Dialog.Popup className="dialog" finalFocus={chip}>
             <ReportForm
-              name={sourceLabel(source)}
+              name={name}
+              ended={!onReport}
               onSend={(description) => {
                 setReporting(false);
                 onReport?.(id, description);
@@ -125,11 +130,13 @@ function SourceChip({ id, source, report, onReport }: ChipProps) {
   );
 }
 
-function ReportForm({ name, onSend }: { name: string; onSend: (description: string) => void }) {
+type FormProps = { name: string; ended: boolean; onSend: (description: string) => void };
+function ReportForm({ name, ended, onSend }: FormProps) {
   const [empty, setEmpty] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (ended) return;
     const text = field.current!.value.trim();
     if (text) return onSend(text);
     setEmpty(true);
@@ -161,9 +168,17 @@ function ReportForm({ name, onSend }: { name: string; onSend: (description: stri
           Opisz błąd, żeby było wiadomo, co sprawdzić.
         </p>
       )}
+      {ended && (
+        <p className="wrong-t" role="alert">
+          <CircleAlert size={18} aria-hidden="true" />
+          Sesja się skończyła, więc zgłoszenia nie da się już wysłać.
+        </p>
+      )}
       <div className="bar">
-        <Dialog.Close className="btn quiet">Anuluj</Dialog.Close>
-        <button className="btn main">Wyślij zgłoszenie</button>
+        <Dialog.Close className="btn quiet">{ended ? "Zamknij" : "Anuluj"}</Dialog.Close>
+        <button className="btn main" disabled={ended}>
+          Wyślij zgłoszenie
+        </button>
       </div>
     </form>
   );

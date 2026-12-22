@@ -39,6 +39,15 @@ export function readSource(source: string): SourceName {
   }
 }
 
+/** Short names of sources shown together: the host is enough unless two pages share it. */
+export const sourceLabels = (sources: string[]): string[] => {
+  const read = sources.map(readSource);
+  return read.map(({ label, page, url, part }, n) => {
+    const shared = url !== null && read.some((other) => other.label === label && other.page !== page);
+    return shared ? `${label}: ${page}${part ? `, część ${part}` : ""}` : sourceLabel(sources[n]);
+  });
+};
+
 /** With the part, so that two chips of one document can be told apart. */
 export const sourceLabel = (source: string): string => {
   const { label, part } = readSource(source);

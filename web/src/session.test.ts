@@ -45,6 +45,13 @@ test("materials found later do not bring the first screen back", () => {
   expect(run([step], s).searching).toBe(false);
 });
 
+test("a gap in the guided mode is shown, and the search for its materials is over", () => {
+  const gap = got({ type: "gap", id: null, cause: "no_materials", topic: "szereg" });
+  const s = run([modeQuery, { do: "choose", mode: "TUT" }, progress("a", "checking"), gap]);
+  expect([s.entries.at(-1), s.searching]).toEqual([{ kind: "gap", cause: "no_materials", topic: "szereg" }, false]);
+  expect(run([got({ type: "gap", id: null, cause: "goal", topic: "x" })]).entries).toEqual([]);
+});
+
 describe("a question of the student", () => {
   test.each<[string, ServerMessage, string]>([
     ["answer", { type: "answer", id: "q", text: "Bo tak", sources: [] }, "tutor"],
@@ -77,6 +84,7 @@ describe("the end", () => {
     ["lost connection", [...learning, { do: "disconnect" }], "lost"],
     ["connection closed after a request", [...learning, stop, { do: "disconnect" }], "finished"],
     ["files the server does not have", [got({ type: "error", reason: "unknown_material", detail: "", id: "p" })], "missing_files"],
+    ["start the server refuses", [got({ type: "error", reason: "invalid_message", detail: "", id: null })], "broken"],
     ["goal the server does not know", [got({ type: "error", reason: "unknown_goal", detail: "", id: null })], "missing_goal"],
   ])("%s", (_, actions, ending) => expect(run(actions).ending).toBe(ending));
 

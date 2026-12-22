@@ -22,6 +22,7 @@ type Props = { session: Session; controls: SessionControls };
 export function Conversation({ session: s, controls }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const talk = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState("");
   const asking = s.phase === "asking";
   const talked = s.entries.length > 0 || asking || s.phase === "interview" || s.phase === "learning";
   useReadFromTheFirstNew(scroll, talk, s);
@@ -42,11 +43,14 @@ export function Conversation({ session: s, controls }: Props) {
           {s.waiting && !s.requestedEnd && (
             <Thinking key={`${s.entries.length}${s.waiting}`} text={waitingText(s)} searching={s.searching} />
           )}
+          {s.ending && text.trim() && <Unsent text={text.trim()} />}
           {s.ending && <EndCard session={s} />}
         </div>
       </div>
       {!s.ending && (
         <AnswerBox
+          text={text}
+          setText={setText}
           label={asking ? "Twoje pytanie" : "Twoja odpowiedź"}
           placeholder={
             s.waiting ? `${waitingText(s)}…` : asking ? "Zadaj pytanie" : "Napisz odpowiedź"
@@ -152,6 +156,27 @@ export function Elapsed() {
   );
 }
 
+/** What the student was writing when the session ended. */
+const Unsent = ({ text }: { text: string }) => (
+  <div className="unsent">
+    <p className="meta">Tego nie zdążyliśmy wysłać:</p>
+    <div className="me">{text}</div>
+    <button type="button" className="btn quiet" onClick={() => void copy(text)}>
+      <Copy size={16} aria-hidden="true" />
+      Kopiuj
+    </button>
+  </div>
+);
+
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Skopiowane");
+  } catch {
+    toast("Przeglądarka nie pozwala kopiować");
+  }
+}
+
 const Tutor = ({ text }: { text: string }) => (
   <div>
     <div className="who">
@@ -245,14 +270,6 @@ function Message({ entry, session, controls }: { entry: Entry } & Props) {
 
 function Explanation({ entry, session, controls }: { entry: Entry & { kind: "tutor" } } & Props) {
   const stale = entry.sources.some(({ id }) => isGone(session.reports[id]));
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(toMarkdown(entry.text));
-      toast("Skopiowane");
-    } catch {
-      toast("Przeglądarka nie pozwala kopiować");
-    }
-  }
   return (
     <div className="in" data-entry>
       <div className="who">
@@ -268,7 +285,7 @@ function Explanation({ entry, session, controls }: { entry: Entry & { kind: "tut
           reports={session.reports}
           onReport={session.ending || session.requestedEnd ? null : controls.report}
         />
-        <button type="button" className="icon" aria-label="Kopiuj wyjaśnienie" title="Kopiuj" onClick={() => void copy()}>
+        <button type="button" className="icon" aria-label="Kopiuj wyjaśnienie" title="Kopiuj" onClick={() => void copy(toMarkdown(entry.text))}>
           <Copy size={16} />
         </button>
       </div>

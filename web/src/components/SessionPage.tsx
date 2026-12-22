@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, Bell, Check, CircleAlert, FileText, LoaderCircle
 import { useEffect, useRef, useState } from "react";
 import type { Progress } from "../protocol";
 import type { Session } from "../session";
-import { sourceLabel } from "../text";
+import { sourceLabels } from "../text";
 import type { SessionControls } from "../useSession";
 import { Orb } from "./Bits";
 import { Conversation, Elapsed } from "./Conversation";
@@ -100,6 +100,7 @@ const PROGRESS: Record<Progress, { text: string; look: string; Icon: typeof Chec
 
 function CheckingMaterials({ session: s }: { session: Session }) {
   const heading = useHeadingFocus();
+  const names = sourceLabels(s.progress.map(({ source }) => source));
   if (!s.isNew)
     return (
       <div className="center">
@@ -126,13 +127,13 @@ function CheckingMaterials({ session: s }: { session: Session }) {
       </div>
       {s.progress.length > 0 && (
         <ul className="feed" aria-label="Sprawdzane materiały">
-          {s.progress.map(({ source, status }) => {
+          {s.progress.map(({ source, status }, n) => {
             const { text, look, Icon } = PROGRESS[status];
             return (
               <li key={source} className={look}>
                 <Icon size={18} aria-hidden="true" />
-                <span className="cutoff" title={sourceLabel(source)}>
-                  {sourceLabel(source)}
+                <span className="cutoff" title={names[n]}>
+                  {names[n]}
                 </span>
                 <small>{text}</small>
               </li>

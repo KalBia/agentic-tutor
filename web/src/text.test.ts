@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 
 vi.stubGlobal("matchMedia", () => ({ matches: true }));
-const { ago, goalCount, readSource, sourceLabel } = await import("./text");
+const { ago, goalCount, readSource, sourceLabel, sourceLabels } = await import("./text");
 const { toMarkdown } = await import("./markdown");
 
 test.each([[1, "1 cel"], [2, "2 cele"], [5, "5 celów"], [12, "12 celów"], [22, "22 cele"], [112, "112 celów"]])(
@@ -24,6 +24,14 @@ test("a source is split into a document and its part", () => {
   expect(readSource("javascript:alert(1)").url).toBeNull();
 });
 
+test("pages of one site can be told apart", () => {
+  const pages = ["https://x.pl/a", "https://x.pl/Szereg_Laurenta", "https://y.pl/b", "w.md#1", "w.md#2"];
+  expect(sourceLabels(pages)).toEqual([
+    "x.pl: a", "x.pl: Szereg Laurenta", "y.pl", "w.md, część 1", "w.md, część 2",
+  ]);
+  expect(sourceLabels(["https://x.pl/a#1", "https://x.pl/a#2"])).toEqual(["x.pl, część 1", "x.pl, część 2"]);
+});
+
 test.each([
   ["2*x*y i a*(b+c)*d", "2\\*x\\*y i a\\*(b+c)\\*d"],
   ["to **ważne** i *też*", "to **ważne** i *też*"],
@@ -33,4 +41,9 @@ test.each([
   ["\\[\\frac{1}{2}\\]", "$$\n\\frac{1}{2}\n$$"],
   ["kosztuje 5$ albo 10$", "kosztuje 5\\$ albo 10\\$"],
   ["`2*x*y`", "`2*x*y`"],
+  ["biegun z_0 i a_{-1}", "biegun $z_{0}$ i $a_{-1}$"],
+  ["1/(z^2 + 1) i (z - z_0)^-1", "1/($z^{2}$ + 1) i (z - $z_{0}$)$^{-1}$"],
+  ["wyklad_residua.md, a_b_plik, x_max", "wyklad_residua.md, a_b_plik, x_max"],
+  ["https://x.pl/a_1", "https://x.pl/a_1"],
+  ["$z_0$", "$z_0$"],
 ])("formulas and products: %s", (text, markdown) => expect(toMarkdown(text)).toBe(markdown));

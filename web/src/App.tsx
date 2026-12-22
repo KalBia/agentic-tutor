@@ -8,7 +8,7 @@ import { SessionPage } from "./components/SessionPage";
 import { MobileBar, Side } from "./components/Side";
 import { SubjectPage } from "./components/SubjectPage";
 import { accentOf, giveMarks, usePrefs } from "./prefs";
-import { fetchSubjects, MAX_UPLOAD_MB, uploadFile, type Subject } from "./protocol";
+import { fetchSubjects, MAX_FILES, MAX_UPLOAD_MB, uploadFile, type Subject } from "./protocol";
 import { go, HOME, parse, SESSION, stay, subjectHash, useHash } from "./route";
 import { sameName } from "./search";
 import type { Session } from "./session";
@@ -52,17 +52,25 @@ export function App() {
       goSubject: (subject) => go(subjectHash(subject), { also: drop }),
       learnNew: (subject, goal, files) => {
         learn({ subject, goal, isNew: true, files });
-        setDraft({ subject: "", text: "", files: [] });
+        setDraft({ subject }); // the rest stays until its materials are ready
       },
       learnAgain: (subject, goal) => learn({ subject, goal, isNew: false, files: [] }),
     }),
     [library, draft, setDraft, addFiles, setSearching, drop, learn],
   );
 
+  const ready = session?.isNew === true && session.phase !== "materials";
+  const filesGone = session?.ending === "missing_files";
+  useEffect(() => {
+    if (ready) setDraft({ subject: "", text: "", files: [] });
+    else if (filesGone) setDraft({ files: [] });
+  }, [ready, filesGone, setDraft]);
+
   // Back in the browser: a session that is running is not dropped without a question.
   const onSessionPage = route.page === "session";
   const running = session !== null && session.ending === null;
   const safeToDrop = !running || session.phase === "mode"; // nothing was said yet, the goal is remembered
+  if (leaving && safeToDrop) setLeaving(false); // the question is out of date
   useEffect(() => {
     if (onSessionPage && !session) go(HOME, { replace: true }); // after a reload
     if (onSessionPage || !session) return;
@@ -83,8 +91,8 @@ export function App() {
 
   const reload = library.reload;
   useEffect(() => {
-    if (!onSessionPage) reload(); // goals are remembered during a session
-  }, [onSessionPage, reload]);
+    if (!running) reload(); // goals are remembered during a session
+  }, [running, onSessionPage, reload]);
 
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
@@ -126,7 +134,7 @@ export function App() {
         )}
         <Palette open={searching} onOpenChange={setSearching} />
         <Confirm
-          open={leaving && !safeToDrop}
+          open={leaving}
           onOpenChange={setLeaving}
           title="Zakończyć sesję?"
           confirm="Zakończ sesję"
@@ -194,13 +202,15 @@ function useDraft() {
   );
   const addFiles = useCallback(
     (files: File[]) => {
-      for (const file of files) {
+      for (const [n, file] of files.entries()) {
         const key = ++keys.current;
         const tooLarge = file.size > MAX_UPLOAD_MB * 1024 * 1024;
-        const added: DraftFile = { key, name: file.name, id: null, state: tooLarge ? "too_large" : "busy" };
+        const tooMany = n >= MAX_FILES;
+        const state = tooMany ? "too_many" : tooLarge ? "too_large" : "busy";
+        const added: DraftFile = { key, name: file.name, id: null, state };
         // The same file again replaces the earlier one.
         setDraft((d) => ({ files: [...d.files.filter((f) => f.name !== file.name), added] }));
-        if (tooLarge) continue;
+        if (state !== "busy") continue;
         const update = (change: Partial<DraftFile>) =>
           setDraft((d) => ({ files: d.files.map((f) => (f.key === key ? { ...f, ...change } : f)) }));
         uploadFile(file).then(
@@ -246,7 +256,11 @@ function useNotifications(s: Session | null) {
   const goal = s?.goal;
   useEffect(() => {
     if (news && document.hidden && "Notification" in window && Notification.permission === "granted")
-      new Notification(news, { body: goal });
+      try {
+        new Notification(news, { body: goal });
+      } catch {
+        // Chrome on Android allows them only from a service worker; the title of the tab still changes
+      }
   }, [news, goal]);
 
   // The result of a report comes while the student is reading something else.

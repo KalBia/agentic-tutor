@@ -4,7 +4,7 @@ import { DECISION, GAP } from "./wording";
 import { toMarkdown } from "./markdown";
 import { words } from "./search";
 import { isGone, type Entry, type Session } from "./session";
-import { readSource, sourceLabel } from "./text";
+import { readSource, sourceLabels } from "./text";
 
 export function notes(session: Session): string {
   const asking = session.phase === "asking";
@@ -15,10 +15,11 @@ export function notes(session: Session): string {
 function note(entry: Entry, { reports }: Session, asking: boolean): string {
   switch (entry.kind) {
     case "tutor": {
-      const cited = entry.sources.map(({ id, source }) => {
+      const names = sourceLabels(entry.sources.map(({ source }) => source));
+      const cited = entry.sources.map(({ id, source }, n) => {
         const { url } = readSource(source);
         // Angle brackets: an address may have parentheses or spaces.
-        return `- ${url ? `[${sourceLabel(source)}](<${url}>)` : sourceLabel(source)}${isGone(reports[id]) ? " (wycofane)" : ""}`;
+        return `- ${url ? `[${names[n]}](<${url}>)` : names[n]}${isGone(reports[id]) ? " (wycofane)" : ""}`;
       });
       return [
         entry.step && `## Krok ${entry.step}`,

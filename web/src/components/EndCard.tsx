@@ -189,7 +189,7 @@ function useEnd(s: Session): End {
           tone: "err",
           icon: WifiOff,
           title: "Nie mamy połączenia z serwerem",
-          text: "Sprawdź, czy działa, i spróbuj ponownie. Opis celu i pliki mogą zostać bez zmian.",
+          text: `Sprawdź, czy działa, i spróbuj ponownie.${s.isNew ? " Opis celu i pliki mogą zostać bez zmian." : ""}`,
           buttons: s.isNew ? [retry, change] : [again("Spróbuj ponownie"), home],
         };
       return {
