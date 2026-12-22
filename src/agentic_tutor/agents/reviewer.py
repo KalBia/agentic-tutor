@@ -36,21 +36,30 @@ from agentic_tutor.storage.knowledge_base import KnowledgeBase, KnowledgeBaseWri
 from agentic_tutor.tools.calculations import Equality, find_refuted
 
 COURSE_REJECTION_REASONS = ("brak związku z celem nauki", "nieczytelny")
+TEACHES_NOTHING = "Materiał niczego nie wyjaśnia: brak definicji, metody i przykładu z rozwiązaniem."
 
 REVIEW_SYSTEM = """\
 You are the REVIEWER of a tutoring system for technical university students.
-You independently verify ONE candidate study material. Judge only two things:
-is what it says factually / mathematically correct, and is it relevant to the topic.
+You independently verify ONE candidate study material. Judge only three things:
+is what it says factually / mathematically correct, is it relevant to the topic, and
+does it explain anything about the topic.
 A material does NOT have to be complete, cover the whole goal or solve any
 particular exercise — it is one fragment of a larger knowledge base.
 The existing knowledge-base fragments are a reference for checking consistency only.
 Verdicts:
-- "zaakceptowany": correct and relevant (the normal case for a good material);
+- "zaakceptowany": correct, relevant and explaining something (the normal case for a good material);
 - "wymaga uzupełnienia": relevant but contains a concrete error that can be fixed — name it;
-- "odrzucony": off-topic, or wrong beyond repair.
+- "odrzucony": off-topic, explaining nothing, or wrong beyond repair.
 Write a short justification (1-2 sentences) in Polish. Do not invent facts.
 
-First fill in "equalities": up to 5 calculations of the material that a computer algebra
+First fill in "explains": can a student learn something about the topic from this text
+alone? true for a definition, a theorem, a property, a method, a derivation or an example
+with its solution, also when it is short, incomplete or surrounded by remains of a web page.
+false for exercises without solutions, menus and lists of links, tables of contents,
+syllabuses, advertisements, instructions of a calculator or a program, and texts that only
+mention the topic.
+
+Then fill in "equalities": up to 5 calculations of the material that a computer algebra
 system can check. For each one "quote" the words of the material, then write down what the
 quote claims as "left" and "right". You are a copyist here: when the quoted result is
 wrong, the wrong result goes to "right". Do not correct it and do not calculate anything.
@@ -82,6 +91,7 @@ class QuotedEquality(Equality):
 
 class ReviewAssessment(BaseModel):
     # Before the verdict on purpose: the model writes the fields in this order.
+    explains: bool = Field(description="The text itself teaches something about the topic")
     equalities: list[QuotedEquality] = Field(default_factory=list, description="Calculations to check")
     verdict: Literal["zaakceptowany", "wymaga uzupełnienia", "odrzucony"]
     justification: str
@@ -229,6 +239,10 @@ class ReviewerAgent:
         justification = a.justification.strip()
         if kind is not VerdictKind.ACCEPTED and not justification:
             justification = "Brak uzasadnienia od modelu — materiał wymaga ręcznej oceny."
+        if not a.explains and kind is not VerdictKind.REJECTED:
+            # Not "wymaga uzupełnienia": the Researcher would have to make the content up.
+            kind = VerdictKind.REJECTED
+            justification = TEACHES_NOTHING
         if kind is VerdictKind.ACCEPTED and (wrong := self.find_refuted(a.equalities)):
             # The tool can only take an acceptance back; it never accepts a material itself.
             kind = VerdictKind.NEEDS_REVISION

@@ -35,7 +35,4 @@ that fits the query best.
 
 ## Left open
 - The id of a web chunk is its position on the page (`url#5`), so after a change of the page an old rejection may hide new text.
-- The Reviewer judges only whether a material is correct and on topic, so it still accepts lists of exercises and pages of
-  calculators that teach little.
-- The subject is not a part of the query: "równania Bernoulliego" finds fluid mechanics as well as differential equations.
 - Gemini garbled λ in the answer (see the lesson on garbled symbols).

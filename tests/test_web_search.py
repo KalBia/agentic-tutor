@@ -322,6 +322,37 @@ def test_long_snippet_does_not_outweigh_a_short_query():
     assert _one_page(page, snippet=snippet, query="residuum funkcji", limit=1) == ["#3"]
 
 
+def test_web_material_search_narrows_the_query_with_the_subject():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.tavily.com":
+            asked.append(json.loads(request.content)["query"])
+        return _routing_handler(request)
+
+    _adapter(handler).search("Równania różniczkowe", "równania Bernoulliego", limit=1)
+    assert asked == ["równania Bernoulliego (Równania różniczkowe)"]
+
+
+def test_exercises_and_syllabuses_are_tried_last_but_not_dropped():
+    pages = {
+        "zadania": "Zadanie 1. Oblicz całkę. Zadanie 2. Znajdź rozwiązanie.",
+        "sylabus": "Treści merytoryczne: residua, szeregi, całki.",
+        "wyklad": "Residuum to współczynnik szeregu Laurenta.",
+        "rozwiazane": "Zadanie 1. Oblicz całkę. Rozwiązanie: 2πi. Zadanie 2. Oblicz residuum. Rozwiązanie: 1.",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.tavily.com":
+            results = [{"title": n, "url": f"https://example.org/{n}", "content": ""} for n in pages]
+            return httpx.Response(200, json={"results": results})
+        text = pages[request.url.path.strip("/")] + " Dalszy ciąg." * 20
+        return httpx.Response(200, text=f"<p>{text}</p>", headers={"content-type": "text/html"})
+
+    found = _adapter(handler).search("s", "residua", limit=4)
+    assert [m.title for m in found] == ["wyklad", "rozwiazane", "zadania", "sylabus"]
+
+
 def test_web_materials_get_ids_derived_from_their_source():
     first = _adapter(_routing_handler).search("s", "residua", limit=5)
     again = _adapter(_routing_handler).search("s", "residua", limit=5)

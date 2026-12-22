@@ -215,6 +215,7 @@ class WebMaterialSearch:
     little text contributes its search snippet instead. At most ``limit``
     materials are returned: the best chunk of every page in the engine's
     ranking order, then the second best chunks, and so on (:func:`_best_first`).
+    Lists of exercises and syllabuses go to the end (:func:`_teaches_little`).
 
     A failing search request is logged and reported as "no results" so a
     provider outage does not abort the student's session.
@@ -246,12 +247,13 @@ class WebMaterialSearch:
         self.close()
 
     def search(self, subject: str, query: str, *, limit: int = 5) -> list[Material]:
-        """``subject`` is accepted for protocol compatibility: web pages are not
-        filtered by subject, the Reviewer checks relevance."""
+        """The subject only narrows the search: "równania Bernoulliego" are a topic of both
+        differential equations and fluid mechanics. Whether a page is relevant is checked by
+        the Reviewer."""
         if limit <= 0:
             return []
         try:
-            results = self.web_search.search(query, limit=limit)
+            results = self.web_search.search(f"{query} ({subject})", limit=limit)
         except SearchError as exc:
             logger.error("Web search failed, continuing without external materials: %s", exc)
             return []
@@ -279,7 +281,7 @@ class WebMaterialSearch:
                 if turn < len(chunks) and len(materials) < limit:
                     materials.append(_material(result, chunks, order[turn]))
             turn += 1
-        return materials
+        return sorted(materials, key=_teaches_little)  # stable: False first
 
     def _page_chunks(self, result: SearchResult) -> list[str]:
         text = self._page_text(result.url)
@@ -312,6 +314,24 @@ def _best_first(chunks: list[str], query: str, snippet: str) -> list[int]:
         return sum(len(words & found) / len(words) for words in wanted)
 
     return sorted(range(len(chunks)), key=relevance, reverse=True)
+
+
+_EXERCISE_RE = re.compile(r"\b(?:zadanie|zad\.|ćwiczenie|exercise)\s*\d", re.IGNORECASE)
+# A heading, unlike "znajdź rozwiązanie." in an exercise; "Rozwi ˛azanie" comes from damaged PDF files.
+_SOLUTION_RE = re.compile(r"\b(?:Rozwi\W{0,3}[ąa]zani[ea]|ROZWIĄZANI[EA]|Odpowied[zź]i?|Solutions?)\b")
+_SYLLABUS_RE = re.compile(r"syl+abus|treści merytoryczne|efekty uczenia|\bECTS\b", re.IGNORECASE)
+
+
+def _teaches_little(material: Material) -> bool:
+    """Exercises without solutions and course descriptions, which the Reviewer rejects.
+
+    Three rejections end the search (Report B, licznikPrób), so in front they would take the
+    chance from the pages that explain the topic. It is a guess, so nothing is dropped here.
+    """
+    text = material.content
+    if _SYLLABUS_RE.search(text):
+        return True
+    return len(_EXERCISE_RE.findall(text)) >= 2 and not _SOLUTION_RE.search(text)
 
 
 def material_id(source: str) -> str:

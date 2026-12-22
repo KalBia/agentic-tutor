@@ -12,6 +12,7 @@ from orchestrator_support import Scripted, SlowTool, assert_no_leaked_tasks, wai
 from agentic_tutor.acl import ACLMessage, InteractionProtocol, Performative
 from agentic_tutor.acl import GaiaProtocol as G
 from agentic_tutor.agents.reviewer import (
+    TEACHES_NOTHING,
     CourseAssessment,
     InconsistencyAssessment,
     QuotedEquality,
@@ -100,7 +101,7 @@ async def test_accepted_material_becomes_a_fragment(subject, kb):
 
 @pytest.mark.parametrize("kind", ["wymaga uzupełnienia", "odrzucony"])
 async def test_other_verdicts_go_to_the_register_with_a_justification(subject, kb, kind):
-    answer = ReviewAssessment(verdict=kind, justification=" ")  # the model gave no reason
+    answer = ReviewAssessment(explains=True, verdict=kind, justification=" ")  # the model gave no reason
     async with subject(ReviewAssessment=lambda user: answer) as s:
         s.verify(material(id="m1"))
         verdict = await s.verdict()
@@ -142,6 +143,7 @@ async def test_course_material_is_only_accepted_or_rejected_for_one_of_two_reaso
 )
 async def test_refuted_calculation_takes_back_an_acceptance_and_nothing_else(subject, kb, said, wrong, kind):
     answer = ReviewAssessment(
+        explains=True,
         verdict=said, justification="Powód.", equalities=[QuotedEquality(quote="2+2=5", left="2+2", right="5")]
     )
     async with subject(
@@ -154,12 +156,23 @@ async def test_refuted_calculation_takes_back_an_acceptance_and_nothing_else(sub
     assert kb.count(SUBJECT) == (1 if kind == "zaakceptowany" else 0)
 
 
+@pytest.mark.parametrize("said", ["zaakceptowany", "wymaga uzupełnienia"])
+async def test_external_material_that_explains_nothing_is_rejected(subject, kb, said):
+    answer = ReviewAssessment(explains=False, verdict=said, justification="Materiał jest na temat.")
+    async with subject(ReviewAssessment=lambda user: answer) as s:
+        s.verify(material())
+        verdict = await s.verdict()
+    # Not "wymaga uzupełnienia": the Researcher would have to make the explanation up.
+    assert (verdict["kind"], verdict["justification"]) == ("odrzucony", TEACHES_NOTHING)
+    assert kb.count(SUBJECT) == 0
+
+
 async def test_page_sent_by_two_sessions_is_assessed_twice_and_stored_once(subject, kb):
     topics = []
 
     def review(user):
         topics.append(user.split("Existing")[0])
-        return ReviewAssessment(verdict="zaakceptowany", justification="")
+        return ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")
 
     async with subject(ReviewAssessment=review) as s:
         s.verify(material(), topic="residua")
@@ -191,7 +204,7 @@ async def test_withdrawn_material_does_not_come_back(subject, kb):
 async def test_external_material_is_compared_with_the_knowledge_base(subject, kb):
     fragment(kb, content="Residuum według wykładu")
     prompts = []
-    llm_answer = ReviewAssessment(verdict="zaakceptowany", justification="")
+    llm_answer = ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")
     async with subject(ReviewAssessment=lambda user: (prompts.append(user), llm_answer)[1]) as s:
         s.verify(material())
         await s.verdict()
@@ -248,7 +261,7 @@ async def test_model_failure_is_reported_and_the_actor_works_on(subject, kb):
     def review(user):
         if failures:
             raise RuntimeError(failures.pop())
-        return ReviewAssessment(verdict="zaakceptowany", justification="")
+        return ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")
 
     def broken(user):
         raise RuntimeError
@@ -285,7 +298,7 @@ async def test_requests_do_not_interleave_and_the_model_does_not_block_the_event
         return lambda user: (tool.wait(), answer)[1]
 
     async with subject(
-        ReviewAssessment=slow(ReviewAssessment(verdict="zaakceptowany", justification="")),
+        ReviewAssessment=slow(ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")),
         InconsistencyAssessment=slow(InconsistencyAssessment(withdraw=True, justification="Błąd.")),
     ) as s:
         if what == "verification":

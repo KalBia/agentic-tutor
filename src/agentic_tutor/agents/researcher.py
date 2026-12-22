@@ -244,13 +244,14 @@ class ResearcherAgent:
         found = self.search_materials(request, SEARCH_LIMIT)
         candidates = self.select_candidates(request, found)
         if self.needs_wider_search(found, candidates):
-            found += self.search_materials(request, WIDER_SEARCH_LIMIT)
+            # First, because each list has its least promising materials at the end.
+            found = self.search_materials(request, WIDER_SEARCH_LIMIT) + found
             candidates = self.select_candidates(request, found)
         return candidates
 
     def search_materials(self, request: SupplementRequest, limit: int) -> list[Material]:
         """The search call alone: it reads nothing from the knowledge base, so it may run in a thread."""
-        query = " ".join(filter(None, [request.topic, request.question]))
+        query = " ".join(dict.fromkeys(filter(None, [request.topic, request.question])))  # in MUT they are equal
         try:
             return list(self.search.search(request.subject, query, limit=limit))
         except Exception as error:  # noqa: BLE001 - the student's materials can still be verified

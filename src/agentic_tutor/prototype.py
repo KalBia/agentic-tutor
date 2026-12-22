@@ -162,6 +162,7 @@ class StubLLM:
                 related_to_goal=accept_materials, readable=True, topics=["residua"], difficulty=2
             ),
             "ReviewAssessment": lambda: ReviewAssessment(
+                explains=True,
                 verdict="zaakceptowany" if accept_materials else "odrzucony",
                 justification="Treść jest poprawna i zgodna z celem nauki."
                 if accept_materials

@@ -287,6 +287,22 @@ async def test_covered_goal_and_wider_search_work_as_in_the_direct_cycle(session
         assert (result.performative, result.content["already_covered"]) == (P.INFORM, True)
 
 
+async def test_wider_search_keeps_the_least_promising_materials_at_the_end(session, kb):
+    search = Search(9)
+    *known, exercise, other, lecture = search.found
+    for material in known:
+        KnowledgeBaseWriter(kb).add_fragment(
+            Fragment(subject=SUBJECT, content="Residua", source=material.source, source_type=SourceType.EXTERNAL)
+        )
+    search.search = lambda subject, query, *, limit: (
+        [*known, exercise, other] if limit == 8 else [*known, lecture, exercise, other]
+    )
+    async with session(reviewer=[verdict(REJECT)] * 3, search=search) as s:
+        s.request()
+        await s.result()
+        assert [m.content["material"]["id"] for m in s.reviewer.received] == [lecture.id, exercise.id, other.id]
+
+
 async def test_configured_attempt_limit_is_used(session):
     async with session(reviewer=[verdict(REJECT)] * 4, max_attempts=1) as s:
         s.request()

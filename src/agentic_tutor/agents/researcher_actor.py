@@ -136,7 +136,7 @@ class ResearcherActor(SessionActor):
         found = await asyncio.to_thread(self.agent.search_materials, request, SEARCH_LIMIT)
         candidates = self.agent.select_candidates(request, found)
         if self.agent.needs_wider_search(found, candidates):
-            found += await asyncio.to_thread(self.agent.search_materials, request, WIDER_SEARCH_LIMIT)
+            found = await asyncio.to_thread(self.agent.search_materials, request, WIDER_SEARCH_LIMIT) + found
             candidates = self.agent.select_candidates(request, found)
         return candidates
 

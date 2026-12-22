@@ -220,7 +220,7 @@ def failing_reviewer(kb, times):
         if left:
             left.pop()
             raise ConnectionError
-        return ReviewAssessment(verdict="zaakceptowany", justification="")
+        return ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")
 
     return ReviewerAgent(SUBJECT, FakeLLM({"ReviewAssessment": review}), kb)
 

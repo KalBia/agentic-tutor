@@ -35,7 +35,7 @@ def test_initial_cycle_accepts_revises_and_rejects(make_agents, kb):
 
 
 def test_attempt_counter_caps_external_verifications(make_agents):
-    reject_all = FakeLLM({"ReviewAssessment": lambda u: ReviewAssessment(verdict="odrzucony", justification="nie")})
+    reject_all = FakeLLM({"ReviewAssessment": lambda u: ReviewAssessment(explains=True, verdict="odrzucony", justification="nie")})
     agents = make_agents(llm=reject_all)
     result, _ = agents.researcher.run_cycle(request(initial=True))
 
@@ -103,8 +103,8 @@ def review(*, down=(), revise=()):
         if any(word in candidate for word in down):
             raise ConnectionError("model is down")
         if any(word in candidate for word in revise):
-            return ReviewAssessment(verdict="wymaga uzupełnienia", justification="Popraw wzór.")
-        return ReviewAssessment(verdict="zaakceptowany", justification="")
+            return ReviewAssessment(explains=True, verdict="wymaga uzupełnienia", justification="Popraw wzór.")
+        return ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")
 
     return FakeLLM({"ReviewAssessment": assess})
 
@@ -195,6 +195,18 @@ def test_search_is_not_repeated_without_need(make_agents, kb, hits, known):
     make_agents(search=search).researcher.run_cycle(request())
 
     assert len(search.limits) == 1
+
+
+def test_wider_search_keeps_the_least_promising_materials_at_the_end(make_agents, kb):
+    search = ListSearch(*["znany"] * 6, "zadania", "zadania", "wykład")
+    *known, exercise, other, lecture = search.materials
+    add_known(kb, known)
+    # Every answer of the search has the exercises at its end, also the first one.
+    search.search = lambda subject, query, *, limit: (
+        [*known, exercise, other] if limit == 8 else [*known, lecture, exercise, other]
+    )
+    candidates = make_agents(search=search).researcher.find_candidates(request())
+    assert [m.id for m in candidates] == [lecture.id, exercise.id, other.id]
 
 
 def test_wider_search_does_not_make_the_cycle_longer(make_agents, kb):
