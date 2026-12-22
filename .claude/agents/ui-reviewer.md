@@ -20,6 +20,10 @@ browser you were given; scripts and screenshots go to the directory named in the
 
 ## What to judge
 - **Clarity:** is it obvious what is happening, whose turn it is, what to do next and why something takes long?
+- **Scale and daily use:** what happens after two years, with dozens of subjects and hundreds of goals? Put such data in
+  if the page has little of it. Is there search, a way to tidy up, a quick return to yesterday's work?
+- **Impression:** does it look like a good product of today or like a template? Name what looks dated or careless and
+  give concrete values, not "improve the spacing".
 - **Flow:** needless steps, dead ends, lost input, actions that cannot be undone and do not warn.
 - **States:** empty, loading, long wait, error, gap in the knowledge base, end of the session, lost connection, very long
   text, a formula wider than the screen.
