@@ -21,7 +21,7 @@ from agentic_tutor.api import protocol as p
 from agentic_tutor.api.student import RejectedError, StudentActor
 from agentic_tutor.config import Settings
 from agentic_tutor.llm import LLM
-from agentic_tutor.ontology import Material, Termination, VerdictKind, new_id
+from agentic_tutor.ontology import Material, StepDecision, Termination, VerdictKind, new_id
 from agentic_tutor.orchestrator import ActorSystem, MessageRecord, RestartPolicy
 from agentic_tutor.runtime import SessionAgents, build_session_agents, spawn_session
 from agentic_tutor.storage.knowledge_base import (
@@ -84,7 +84,7 @@ class Library:
     def subjects(self) -> list[tuple[str, list[RememberedGoal]]]:
         """Subjects with accepted fragments and their goals."""
         found = [(name, self._at(self._path(name)).goals(name)) for name in self._stored()]
-        return [(name, goals) for name, goals in found if goals and self._has_materials(name)]
+        return [(name, goals) for name, goals in found if goals and self.has_materials(name)]
 
     def find(self, subject: str) -> tuple[str, KnowledgeBase] | None:
         """The name under which the subject is stored, and its knowledge base."""
@@ -115,7 +115,7 @@ class Library:
                 logger.warning("%s cannot be read: %s", path.name, type(error).__name__)
         return names
 
-    def _has_materials(self, subject: str) -> bool:
+    def has_materials(self, subject: str) -> bool:
         return any(source.withdrawn != "all" for source in self._at(self._path(subject)).sources(subject))
 
     def _path(self, subject: str) -> Path:
@@ -136,6 +136,7 @@ class WebSession:
         self._emit = emit
         self._checked: dict[str, str] = {}  # reply_with of a request to the Reviewer -> source
         self._closed = False
+        self._mastered = self._skipped = False
         self.student: StudentActor
 
     def say(self, message: p.ServerMessage) -> None:
@@ -145,9 +146,15 @@ class WebSession:
             return
         if isinstance(message, p.ModeQuery):  # its materials are ready
             self._record_goal(achieved=False)
+        elif isinstance(message, p.Feedback):
+            self._mastered |= message.decision is StepDecision.MASTERED
+        elif isinstance(message, p.Gap):
+            self._skipped = True
         elif isinstance(message, p.SessionClosed):
             self._closed = True
-            if message.termination is Termination.SUCCESS:
+            # Sukces also ends a plan in which every topic was given up; the student should come
+            # back to such a goal.
+            if message.termination is Termination.SUCCESS and (self._mastered or not self._skipped):
                 self._record_goal(achieved=True)
         self._emit(message)
 
@@ -265,7 +272,8 @@ class WebSessions:
 
     def _continued(self, request: p.StartSession) -> tuple[str, KnowledgeBase]:
         found = self.library.find(request.subject)
-        if found is None or request.goal not in {g.goal for g in found[1].goals(found[0])}:
+        goals = {g.goal for g in found[1].goals(found[0])} if found else set()
+        if found is None or request.goal not in goals or not self.library.has_materials(found[0]):
             raise RejectedError("unknown_goal", "no such goal in this subject")
         return found
 

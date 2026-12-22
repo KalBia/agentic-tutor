@@ -53,7 +53,8 @@ cd web && npm install && npm run dev   # frontend with hot reload on http://loca
 
 The page runs a whole session on the actors: a subject and a goal, course files (TXT, MD, PDF, PPTX,
 HTML), the choice between guided learning and questions, steps with their sources, gaps and reports of
-errors. It remembers the goals of every subject. `cd web && npm run build` writes `web/dist`,
+errors. It remembers the goals of every subject learned on it; a subject started with the command line
+is not on its list until it has a goal there. `cd web && npm run build` writes `web/dist`,
 which the backend then serves at http://127.0.0.1:8000/. Message protocol: [`web/README.md`](web/README.md).
 
 ### Prototype

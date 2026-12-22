@@ -3,6 +3,7 @@
 import { Toast } from "@base-ui/react/toast";
 import { createContext, useContext } from "react";
 import type { FileError, Subject } from "./protocol";
+import { sameName } from "./search";
 
 export type DraftFile = { key: number; name: string; id: string | null; state: "busy" | "ok" | "failed" | "too_many" | FileError };
 /** A goal being written. It outlives the page it was started on. */
@@ -27,6 +28,10 @@ export function useApp(): App {
   if (!app) throw new Error("useApp outside of App");
   return app;
 }
+
+/** The exact name first: an old file may hold two spellings of one subject, each with its own goals. */
+export const findSubject = (subjects: Subject[], name: string): Subject | undefined =>
+  subjects.find((s) => s.subject === name) ?? subjects.find((s) => sameName(s.subject, name));
 
 export const toasts = Toast.createToastManager();
 

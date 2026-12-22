@@ -200,6 +200,27 @@ async def test_earlier_goal_is_learned_again_without_looking_for_materials(serve
         assert s.goals() == {SUBJECT: [(GOAL, True), ("szereg Laurenta", False)]}
 
 
+@pytest.mark.asyncio
+async def test_goal_in_which_nothing_was_mastered_is_still_to_be_finished(server):
+    async with server() as s:
+        page = s.page()
+        page.start()
+        await page.choose("TUT")
+        assert (await page.learn(answer="nie wiem"))["termination"] == "sukces"
+        assert {m["cause"] for m in page.seen if m["type"] == "gap"} == {"step_limit"}
+        assert s.goals() == {SUBJECT: [(GOAL, False)]}
+
+
+@pytest.mark.asyncio
+async def test_goal_cannot_be_continued_without_materials(server):
+    async with server() as s:
+        writer, fragment = with_material(s.sessions.library)
+        writer.withdraw(fragment.id)
+        page = s.page()
+        page.start(new=False)
+        assert (await page.until("error", "session_started"))["reason"] == "unknown_goal"
+
+
 @pytest.mark.parametrize("subject, goal", [("Nieznany", GOAL), (SUBJECT, "inny cel")])
 @pytest.mark.asyncio
 async def test_unknown_subject_or_goal_cannot_be_continued(server, subject, goal):

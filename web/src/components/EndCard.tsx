@@ -1,6 +1,6 @@
 import { Check, CircleAlert, Download, Flag, WifiOff, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { toast, useApp } from "../app";
+import { findSubject, toast, useApp } from "../app";
 import { saveNotes } from "../notes";
 import type { Session } from "../session";
 import { plural } from "../text";
@@ -108,8 +108,13 @@ function Skipped({ session }: { session: Session }) {
 }
 
 function useEnd(s: Session): End {
-  const { goHome, goSubject, learnAgain, learnNew } = useApp();
-  const other: [string, () => void] = ["Wybierz inny cel", () => goSubject(s.subject)];
+  const { library, goHome, goSubject, learnAgain, learnNew } = useApp();
+  // Without any materials left the subject has no page.
+  const known = findSubject(library.subjects, s.subject);
+  const other: [string, () => void] = [
+    "Wybierz inny cel",
+    () => (known ? goSubject(known.subject) : goHome({ subject: s.subject })),
+  ];
   const home: [string, () => void] = ["Strona główna", () => goHome()];
   const again = (label: string): [string, () => void] => [label, () => learnAgain(s.subject, s.goal)];
   const retry: [string, () => void] = ["Spróbuj ponownie", () => learnNew(s.subject, s.goal, s.files)];

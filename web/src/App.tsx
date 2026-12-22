@@ -1,6 +1,6 @@
 import { Toast } from "@base-ui/react/toast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppContext, toast, toasts, type App as AppValue, type Draft, type DraftFile } from "./app";
+import { AppContext, findSubject, toast, toasts, type App as AppValue, type Draft, type DraftFile } from "./app";
 import { Confirm } from "./components/Bits";
 import { Home, LoadError } from "./components/Home";
 import { Palette } from "./components/Palette";
@@ -10,7 +10,6 @@ import { SubjectPage } from "./components/SubjectPage";
 import { accentOf, giveMarks, usePrefs } from "./prefs";
 import { fetchSubjects, MAX_FILES, MAX_UPLOAD_MB, uploadFile, type Subject } from "./protocol";
 import { go, HOME, parse, SESSION, stay, subjectHash, useHash } from "./route";
-import { sameName } from "./search";
 import type { Session } from "./session";
 import { sourceLabel, touch } from "./text";
 import { useSession } from "./useSession";
@@ -105,7 +104,7 @@ export function App() {
   }, [onSessionPage]);
 
   const subject =
-    route.page === "subject" ? library.subjects.find((s) => sameName(s.subject, route.subject)) : undefined;
+    route.page === "subject" ? findSubject(library.subjects, route.subject) : undefined;
   useAccent(session?.subject ?? subject?.subject ?? (route.page === "home" ? draft.subject : ""));
   useTitle(session, subject);
   useNotifications(session);
@@ -200,12 +199,15 @@ function useDraft() {
     (change) => set((d) => ({ ...d, ...(typeof change === "function" ? change(d) : change) })),
     [],
   );
+  const draftFiles = draft.files;
   const addFiles = useCallback(
     (files: File[]) => {
+      const names = files.map((file) => file.name);
+      const kept = draftFiles.filter((f) => (f.state === "ok" || f.state === "busy") && !names.includes(f.name));
       for (const [n, file] of files.entries()) {
         const key = ++keys.current;
         const tooLarge = file.size > MAX_UPLOAD_MB * 1024 * 1024;
-        const tooMany = n >= MAX_FILES;
+        const tooMany = kept.length + n >= MAX_FILES;
         const state = tooMany ? "too_many" : tooLarge ? "too_large" : "busy";
         const added: DraftFile = { key, name: file.name, id: null, state };
         // The same file again replaces the earlier one.
@@ -219,7 +221,7 @@ function useDraft() {
         );
       }
     },
-    [setDraft],
+    [draftFiles, setDraft],
   );
   return [draft, setDraft, addFiles] as const;
 }

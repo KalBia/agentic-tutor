@@ -165,7 +165,8 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
 16. **A subject remembers all its goals.** Rule 2 gives every new session a new goal, and the report does
    not say which goal a continued session has. The web page offers the earlier goals whose materials
    were ready at least once (table `goals`, subject metadata outside BWB) and passes the chosen one to
-   `spawn_session()`; it is achieved after sukces. The CLI still continues the last goal only.
+   `spawn_session()`; it is achieved after sukces, unless every topic was given up. The CLI still
+   continues the last goal only and does not write to `goals`.
 17. **The student sees which materials a subject has.** The report gives reading of BWB only to the
    Reviewer, the Diagnostyk and the Tutor (p. 32). The list is read by the server, not by
    AgentStudenta: names, links, dates and whether they were withdrawn, never the content. The same

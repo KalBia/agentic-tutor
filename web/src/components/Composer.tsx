@@ -1,7 +1,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { ArrowRight, BookOpen, ChevronDown, CircleAlert, FileText, LoaderCircle, Paperclip, Plus, Search, X } from "lucide-react";
 import { useRef, useState, type SubmitEvent } from "react";
-import { useApp, type DraftFile } from "../app";
+import { findSubject, useApp, type DraftFile } from "../app";
 import { ACCEPTED_EXTENSIONS, MAX_FILES, MAX_UPLOAD_MB } from "../protocol";
 import { fits, near, sameName, similar } from "../search";
 import { touch, upperFirst } from "../text";
@@ -25,7 +25,7 @@ export function Composer({ subject: fixed }: { subject?: string }) {
   const goal = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const subject = fixed ?? draft.subject;
-  const known = library.subjects.find((s) => sameName(s.subject, subject));
+  const known = findSubject(library.subjects, subject);
   const twin = known && similar(known.goals.map((g) => g.goal), draft.text);
   const busy = draft.files.some((file) => file.state === "busy");
   const bad = draft.files.some((file) => file.state !== "busy" && file.state !== "ok");

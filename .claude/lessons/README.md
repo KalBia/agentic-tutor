@@ -8,3 +8,4 @@
 - [Break the code on purpose to check new tests](break-code-to-check-tests.md) - half of the deliberate breakages went unnoticed
 - [Test what happens between the agents](between-agents.md) - three bugs left after seven reviewed stages
 - [Mockups with as much data as a real user has](mockups-with-real-data.md) - a reviewed design failed on search and scale
+- [Go through one session on the real model before the last review](scripted-model-hides-format.md) - formulas came as plain text
