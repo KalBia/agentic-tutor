@@ -38,6 +38,11 @@ class Snapshot(BaseModel):
     repeated: bool = False  # ``handling`` crashed the actor once already
 
 
+def _technical_error(result: ACLMessage) -> str | None:
+    """The error of a supplement in which nothing could be verified (docs/design.md, decision 11)."""
+    return None if result.content.get("verdicts") else result.content.get("error")
+
+
 class SupervisorActor(Actor):
     def __init__(
         self,
@@ -110,7 +115,7 @@ class SupervisorActor(Actor):
             undelivered = [msg for msg in self.now.outbox if not self.tell(msg.receiver, msg)]
             self.now.outbox = []
             if self.now.awaiting in undelivered:
-                self._not_done(self.now.awaiting, "adresat jest niedostępny")
+                self._not_done(self.now.awaiting, "adresat jest niedostępny", "adresat jest niedostępny")
             self._save()
         if self.now.state is not None and self.now.state.termination is not Termination.NONE:
             self._report_closed(self.now.state)
@@ -180,7 +185,7 @@ class SupervisorActor(Actor):
         if msg.performative is Performative.AGREE:
             return
         if msg.performative is not Performative.INFORM:
-            self._not_done(order, "zlecenie nie zostało wykonane")
+            self._not_done(order, "zlecenie nie zostało wykonane", _technical_error(msg))
         elif order.gaia_protocol is GaiaProtocol.ZLECENIE_UZUPELNIENIA_BAZY:
             self._ask_mode()
         elif order.gaia_protocol is GaiaProtocol.WYBOR_TRYBU:
@@ -206,11 +211,14 @@ class SupervisorActor(Actor):
         else:
             self._order(self.tutor, GaiaProtocol.ZLECENIE_TRYBU_PYTAN, content, "mut")
 
-    def _not_done(self, order: ACLMessage, reason: str) -> None:
-        """An order or a query was refused, failed or did not arrive."""
+    def _not_done(self, order: ACLMessage, reason: str, error: str | None = None) -> None:
+        """An order or a query was refused, failed or did not arrive; ``error``: for a technical
+        reason."""
         if order.gaia_protocol is GaiaProtocol.ZLECENIE_UZUPELNIENIA_BAZY:  # rule 12
-            self.now.outbox.append(self.agent.gap_message(self.student, self.state, self.subject))
-            self._close(Termination.FAILURE)
+            if error is None:
+                self.now.outbox.append(self.agent.gap_message(self.student, self.state, self.subject))
+            # Otherwise nobody knows whether there are materials, so no KomunikatLuki.
+            self._close(Termination.FAILURE, reason=error)
         else:
             self._close(Termination.NEUTRAL, reason=f"{order.gaia_protocol.value}: {reason}")
 

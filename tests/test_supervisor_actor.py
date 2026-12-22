@@ -71,10 +71,10 @@ class Session:
     def start(self, new=True):
         return self.send("student", G.START_SESJI, P.REQUEST, {"new_session": new})
 
-    async def supplement(self, performative=P.INFORM):
+    async def supplement(self, performative=P.INFORM, content=None):
         order = await self.last("researcher", G.ZLECENIE_UZUPELNIENIA_BAZY)
         self.answer(order, P.AGREE)
-        self.answer(order, performative, gaia=G.WYNIK_UZUPELNIENIA)
+        self.answer(order, performative, content, gaia=G.WYNIK_UZUPELNIENIA)
         return order
 
     async def choose(self, mode, count=1):
@@ -193,6 +193,23 @@ async def test_failed_initial_supplement_ends_with_a_gap_message_and_failure(ses
         assert (closing.performative, closing.content["termination"]) == (P.FAILURE, "porażka")
 
 
+async def test_supplement_that_failed_technically_says_nothing_about_materials(session):
+    async with session() as s:
+        s.start()
+        await s.supplement(P.FAILURE, {"error": "RateLimitError", "verdicts": []})
+        closing = await s.end()
+        assert [m.gaia_protocol for m in s.student] == [G.START_SESJI, G.ZAMKNIECIE_SESJI]
+        assert (closing.content["termination"], closing.content["reason"]) == ("porażka", "RateLimitError")
+
+
+async def test_error_next_to_real_verdicts_is_still_a_gap(session):
+    async with session() as s:
+        s.start()
+        await s.supplement(P.FAILURE, {"error": "RateLimitError", "verdicts": [{"kind": "odrzucony"}]})
+        closing = await s.end()
+        assert G.KOMUNIKAT_LUKI in [m.gaia_protocol for m in s.student] and "reason" not in closing.content
+
+
 async def test_unknown_mode_is_asked_again(session):
     async with session() as s:
         s.start(new=False)
@@ -240,6 +257,7 @@ async def test_an_order_that_cannot_be_delivered_ends_the_session(session, missi
         if missing == "diagnostician":
             await s.choose("TUT")
         assert (await s.end()).content["termination"] == termination
+        assert "reason" in s.student[-1].content and G.KOMUNIKAT_LUKI not in [m.gaia_protocol for m in s.student]
 
 
 async def test_session_of_a_student_who_is_gone_is_closed(session):
