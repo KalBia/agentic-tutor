@@ -8,7 +8,7 @@ the code base, and lists the implementation decisions the report leaves open.
 
 | Agent type (report) | Roles | Instances | Module | LLM |
 |---|---|---|---|---|
-| AgentStudenta | STUDENT | 1 / session | `cli.py` (human interface) | — |
+| AgentStudenta | STUDENT | 1 / session | `api/student.py` with `web/` (actor), `cli.py` (LangGraph session) | — |
 | Nadzorca | LOKAJ | 1 / session | `agents/supervisor.py`, as an actor `agents/supervisor_actor.py` | none — deterministic automaton (§10.2) |
 | Researcher | BADACZ | 1 / session | `agents/researcher.py`, as an actor `agents/researcher_actor.py` | material revision |
 | Reviewer | RECENZENT | **1 / subject**, shared | `agents/reviewer.py`, as an actor `agents/reviewer_actor.py` | verification (`REVIEWER_MODEL_NAME` may differ, §10.2); calculations are checked with SymPy |
@@ -54,7 +54,7 @@ retries of model calls, closing).
 | PostgreSQL BWB + verdict register: schema, SQL migrations, repository | `kb/` (`migrations/`, `migrate.py`, `repository.py`) |
 | Calculation checks: own parser of a small expression language, SymPy in a child process with limits | `tools/calculations.py`, `tools/calculation_worker.py` |
 | Web search (Tavily / Brave, offline catalog fallback), PDF / PPTX / HTML parsers, chunking, embeddings | `tools/` (`web_search.py`, `parsers.py`, `chunking.py`, `embeddings.py`) |
-| FastAPI skeleton (health, file upload, WebSocket) and the React (Vite) upload + chat page | `api/`, `web/`; no agent is attached yet |
+| Sessions of the web page: one actor system, one WebSocket per session, uploads, lists of subjects and materials | `api/`, `web/` |
 
 ## BPMN processes (§10) → `graph/session.py`
 
@@ -162,16 +162,25 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    independent node of the supervision tree: after too many restarts only that node is stopped.
    A session is then reported to whoever started it; the next session of the subject starts a
    new Reviewer.
+16. **A subject remembers all its goals.** Rule 2 gives every new session a new goal, and the report does
+   not say which goal a continued session has. The web page offers the earlier goals whose materials
+   were ready at least once (table `goals`, subject metadata outside BWB) and passes the chosen one to
+   `spawn_session()`; it is achieved after sukces. The CLI still continues the last goal only.
+17. **The student sees which materials a subject has.** The report gives reading of BWB only to the
+   Reviewer, the Diagnostyk and the Tutor (p. 32). The list is read by the server, not by
+   AgentStudenta: names, links, dates and whether they were withdrawn, never the content. The same
+   holds for the progress of verification, which is read from the messages to the Reviewer.
+18. **A lost connection is ZakończenieSesji.** Nobody would answer the agents any more, so the session
+   ends neutrally and the page cannot return to it.
 
 ## TODO
 
 Done in Week 1: web search (`tools/web_search.py`, static catalog as the offline fallback),
-PPTX / HTML parsing (`tools/parsers.py`) and the web UI skeleton (`api/`, `web/`).
+PPTX / HTML parsing (`tools/parsers.py`). Done in Week 2: the web UI on the actors (`api/`, `web/`).
 
 Still open:
 
 * Diagnostyk: use archival exam tasks from BWB as a diagnostic task bank.
 * Move the CLI session from LangGraph onto the actors.
 * MENTOR: memory of the conversation (each question is answered on its own).
-* Wire the agents to the WebSocket; the web UI (`web/`, §10.2) as an alternative AgentStudenta.
 * Move storage from SQLite to the PostgreSQL schema in `kb/` (repository exists, agents do not use it).

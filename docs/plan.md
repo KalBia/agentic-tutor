@@ -45,7 +45,7 @@ Timebox: 90 minutes, one person drives, the other three follow; no database and 
 - [x] Reviewer: three verdicts with justifications, BWB writes, verdict register, withdrawal on ZgłoszenieNiespójności, SymPy sandbox check (AM)
 - [x] Diagnostyk: diagnostic interview, gap list, BWB coverage check, pre-emptive fill requests (AZ)
 - [x] Tutor: NAUCZYCIEL step loop and MENTOR Q&A, grounding with sources only from accepted fragments (AZ)
-- [ ] Web UI: session flow, mode choice, chat view, gap-message display (AZ)
+- [x] Web UI: session flow, mode choice, chat view, gap-message display (AZ)
 
 ### Week 3 (16–22 Dec): integration, tests, verification, docs
 

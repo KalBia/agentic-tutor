@@ -51,8 +51,9 @@ uv run agentic-tutor-web          # backend: API + WebSocket on http://127.0.0.1
 cd web && npm install && npm run dev   # frontend with hot reload on http://localhost:5173 (proxies /api)
 ```
 
-The page lets you upload course materials (TXT, MD, PDF, PPTX, HTML) and holds an empty tutor session
-chat — the agents are connected to it in Week 2. `cd web && npm run build` writes `web/dist`,
+The page runs a whole session on the actors: a subject and a goal, course files (TXT, MD, PDF, PPTX,
+HTML), the choice between guided learning and questions, steps with their sources, gaps and reports of
+errors. It remembers the goals of every subject. `cd web && npm run build` writes `web/dist`,
 which the backend then serves at http://127.0.0.1:8000/. Message protocol: [`web/README.md`](web/README.md).
 
 ### Prototype
@@ -113,15 +114,15 @@ src/agentic_tutor/
   storage/            BWB + verdict registry (SQLite, append-only), session state of the Nadzorca
   kb/                 pgvector schema, SQL migrations, PostgreSQL repository
   tools/              web search, PDF / PPTX / HTML parsers, chunking, embeddings, SymPy checks
-  api/                FastAPI: health, file upload, WebSocket skeleton
+  api/                FastAPI: sessions over WebSocket (AgentStudenta), uploads, subjects, materials
   prototype.py        one scripted TUT session on the actor runtime
   cli.py              AgentStudenta (terminal UI)
-web/                  React (Vite) app: file upload and chat skeleton
+web/                  React (Vite) app: the tutoring interface
 tests/                fake LLM + scripted student; safety properties and full sessions
 examples/             course demos (sequential, retry loop, parallel fan-out)
 docs/                 Report B, plan, design → code traceability map, prototype verification
 docker-compose.yml    PostgreSQL + pgvector
-.github/              CI (lint, tests, database tests, web build)
+.github/              CI (lint, tests, database tests, web tests and build)
 ```
 
 **Read [`docs/design.md`](docs/design.md)** for how each Gaia/BPMN/FIPA model maps
