@@ -1,0 +1,36 @@
+import { expect, test, vi } from "vitest";
+
+vi.stubGlobal("matchMedia", () => ({ matches: true }));
+const { ago, goalCount, readSource, sourceLabel } = await import("./text");
+const { toMarkdown } = await import("./markdown");
+
+test.each([[1, "1 cel"], [2, "2 cele"], [5, "5 celów"], [12, "12 celów"], [22, "22 cele"], [112, "112 celów"]])(
+  "%i", (n, text) => expect(goalCount(n)).toBe(text));
+
+test("days are counted by the calendar, not by hours", () => {
+  const now = new Date(2026, 11, 22, 0, 30);
+  expect(ago(new Date(2026, 11, 21, 23, 50).toISOString(), now)).toBe("wczoraj");
+  expect(ago(new Date(2026, 11, 22, 0, 10).toISOString(), now)).toBe("dzisiaj");
+  expect(ago(new Date(2026, 11, 23).toISOString(), now)).toBe("dzisiaj"); // the clock of the server is ahead
+});
+
+test("a source is split into a document and its part", () => {
+  expect(sourceLabel("Wykład 1.md#2")).toBe("Wykład 1.md, część 2");
+  expect(readSource("https://www.x.pl/wiki/Szereg_Laurenta.html#3")).toEqual({
+    label: "x.pl", page: "Szereg Laurenta", url: "https://www.x.pl/wiki/Szereg_Laurenta.html", part: "3",
+  });
+  expect(readSource("https://x.pl/a#teoria").url).toBe("https://x.pl/a#teoria");
+  expect(readSource("https://x.pl/100%").url).toBeNull(); // cannot be decoded, still shown
+  expect(readSource("javascript:alert(1)").url).toBeNull();
+});
+
+test.each([
+  ["2*x*y i a*(b+c)*d", "2\\*x\\*y i a\\*(b+c)\\*d"],
+  ["to **ważne** i *też*", "to **ważne** i *też*"],
+  ["* punkt", "* punkt"],
+  ["\\(a*b\\) i $c*d$", "$a*b$ i $c*d$"],
+  ["Wzór: $$x^2$$ koniec", "Wzór: \n\n$$\nx^2\n$$\n\n koniec"],
+  ["\\[\\frac{1}{2}\\]", "$$\n\\frac{1}{2}\n$$"],
+  ["kosztuje 5$ albo 10$", "kosztuje 5\\$ albo 10\\$"],
+  ["`2*x*y`", "`2*x*y`"],
+])("formulas and products: %s", (text, markdown) => expect(toMarkdown(text)).toBe(markdown));
