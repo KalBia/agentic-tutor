@@ -36,6 +36,7 @@ import httpx
 
 from agentic_tutor.config import Settings
 from agentic_tutor.ontology import Material, SourceType
+from agentic_tutor.storage.knowledge_base import tokens
 from agentic_tutor.tools.chunking import DEFAULT_OVERLAP, MAX_CHUNK_CHARS, chunk_text
 from agentic_tutor.tools.parsers import fetch_url, parse_file
 from agentic_tutor.tools.search import MaterialSearch, StaticCatalogSearch
@@ -212,8 +213,8 @@ class WebMaterialSearch:
     URL (``<url>#i`` when a page yields several) and whose id is derived from
     that source (:func:`material_id`). A page that cannot be fetched or has too
     little text contributes its search snippet instead. At most ``limit``
-    materials are returned: the first chunk of every page in the engine's
-    ranking order, then the second chunks, and so on.
+    materials are returned: the best chunk of every page in the engine's
+    ranking order, then the second best chunks, and so on (:func:`_best_first`).
 
     A failing search request is logged and reported as "no results" so a
     provider outage does not abort the student's session.
@@ -256,7 +257,7 @@ class WebMaterialSearch:
             return []
 
         materials: list[Material] = []
-        pages: list[tuple[SearchResult, list[str]]] = []
+        pages: list[tuple[SearchResult, list[str], list[int]]] = []
         seen: set[str] = set()
         # First round: one material per page, fetching pages lazily in ranking order,
         # so one long page cannot take every slot.
@@ -268,15 +269,16 @@ class WebMaterialSearch:
             seen.add(result.url)
             chunks = self._page_chunks(result)
             if chunks:
-                pages.append((result, chunks))
-                materials.append(_material(result, chunks, 0))
-        # Later rounds: the next chunk of every page, still in ranking order.
-        index = 1
-        while len(materials) < limit and any(index < len(chunks) for _, chunks in pages):
-            for result, chunks in pages:
-                if index < len(chunks) and len(materials) < limit:
-                    materials.append(_material(result, chunks, index))
-            index += 1
+                order = _best_first(chunks, query, result.snippet)
+                pages.append((result, chunks, order))
+                materials.append(_material(result, chunks, order[0]))
+        # Later rounds: the next best chunk of every page, still in ranking order.
+        turn = 1
+        while len(materials) < limit and any(turn < len(chunks) for _, chunks, _ in pages):
+            for result, chunks, order in pages:
+                if turn < len(chunks) and len(materials) < limit:
+                    materials.append(_material(result, chunks, order[turn]))
+            turn += 1
         return materials
 
     def _page_chunks(self, result: SearchResult) -> list[str]:
@@ -293,6 +295,23 @@ class WebMaterialSearch:
         except ValueError as exc:  # MaterialError: download or parsing failed
             logger.warning("Skipping search result %s: %s", url, exc)
             return ""
+
+
+def _best_first(chunks: list[str], query: str, snippet: str) -> list[int]:
+    """Indexes of ``chunks``, the most relevant first; equal ones keep the order of the page.
+
+    A page usually starts with a menu or a title page, so its first chunk teaches nothing.
+    The snippet is what the search engine found relevant on the page. It also helps with PDF
+    files whose Polish letters are damaged: the words of the query do not match there, while
+    the snippet is damaged in the same way.
+    """
+    wanted = [words for words in (tokens(query), tokens(snippet)) if words]
+
+    def relevance(index: int) -> float:
+        found = tokens(chunks[index])
+        return sum(len(words & found) / len(words) for words in wanted)
+
+    return sorted(range(len(chunks)), key=relevance, reverse=True)
 
 
 def material_id(source: str) -> str:

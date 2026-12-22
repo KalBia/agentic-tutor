@@ -285,6 +285,43 @@ def test_web_material_search_spreads_the_materials_over_the_pages():
     ]
 
 
+MENU = " ".join(f"Dział {i}." for i in range(30))
+FILLER = " ".join(f"Zdanie {i}." for i in range(30))
+
+
+def _one_page(text: str, *, snippet: str, query: str, limit: int) -> list[str]:
+    """Sources of the materials found on a single page of 300-character chunks."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.tavily.com":
+            result = {"title": "Strona", "url": "https://example.org/s", "content": snippet}
+            return httpx.Response(200, json={"results": [result]})
+        return httpx.Response(200, text=text, headers={"content-type": "text/html"})
+
+    adapter = _adapter(handler)
+    adapter.max_chars = 300
+    return [m.source.removeprefix("https://example.org/s") for m in adapter.search("s", query, limit=limit)]
+
+
+def test_web_material_search_takes_what_answers_the_query_and_not_the_menu():
+    page = f"<p>{MENU}</p><p>{FILLER}</p><p>Wartości własne macierzy to pierwiastki wielomianu.</p><p>Macierz.</p>"
+    found = _one_page(page, snippet="", query="obliczać wartości własne macierzy", limit=2)
+    # The chunk of the definition first, although the word forms differ; then the start of the page.
+    assert found == ["#3", "#1"]
+
+
+def test_web_material_search_follows_the_snippet_when_the_query_does_not_match():
+    damaged = "r´ownanie Bernoulliego, kt´ore sprowadzamy podstawieniem"  # Polish letters lost in a PDF
+    page = f"<p>{MENU}</p><p>{FILLER}</p><p>{damaged}</p>"
+    assert _one_page(page, snippet=damaged, query="rozwiązywać zadania", limit=1) == ["#3"]
+
+
+def test_long_snippet_does_not_outweigh_a_short_query():
+    page = f"<p>{MENU}</p><p>Kwiaty, drzewa, krzewy, trawy. {FILLER}</p><p>Residuum funkcji. {FILLER}</p>"
+    snippet = "Kwiaty drzewa krzewy trawy oraz paprocie mchy porosty grzyby glony"
+    assert _one_page(page, snippet=snippet, query="residuum funkcji", limit=1) == ["#3"]
+
+
 def test_web_materials_get_ids_derived_from_their_source():
     first = _adapter(_routing_handler).search("s", "residua", limit=5)
     again = _adapter(_routing_handler).search("s", "residua", limit=5)
