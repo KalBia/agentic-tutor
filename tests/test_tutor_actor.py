@@ -22,6 +22,7 @@ from agentic_tutor.agents.tutor_actor import TutorActor
 from agentic_tutor.ontology import Fragment, Gap, GapState, SourceType, SupplementResult
 from agentic_tutor.orchestrator import ActorSystem
 from agentic_tutor.storage.knowledge_base import KnowledgeBaseWriter
+from agentic_tutor.tools.calculations import Equality
 
 pytestmark = pytest.mark.asyncio
 
@@ -108,7 +109,7 @@ def supplement(kb, *contents):
 @pytest.fixture
 def lesson(kb):
     @asynccontextmanager
-    async def start(answers=(), researcher=(), max_steps=3, **handlers):
+    async def start(answers=(), researcher=(), max_steps=3, find_refuted=lambda equalities: [], **handlers):
         llm = FakeLLM(handlers)
         async with ActorSystem() as system:
             partners = {
@@ -116,7 +117,7 @@ def lesson(kb):
                 "researcher": system.spawn(PARTNERS["researcher"], Scripted, researcher),
                 "supervisor": system.spawn(PARTNERS["supervisor"], Scripted),
             }
-            agent = TutorAgent("s1", llm, kb, coverage_min_score=0.5)
+            agent = TutorAgent("s1", llm, kb, coverage_min_score=0.5, find_refuted=find_refuted)
             system.spawn(NAME, TutorActor, agent, subject=SUBJECT, max_steps=max_steps, pauses=(0, 0), **PARTNERS)
             yield Lesson(system, kb, llm, partners)
             assert system.restarts(NAME) == 0 and system.dead_letters == []
@@ -127,7 +128,7 @@ def lesson(kb):
 
 def decides(*decisions):
     left = list(decisions)
-    return lambda user: DecisionDraft(decision=left.pop(0) if len(left) > 1 else left[0], feedback="Uwaga.")
+    return lambda user: DecisionDraft(correct=True, decision=left.pop(0) if len(left) > 1 else left[0], feedback="Uwaga.")
 
 
 def broken(user):
@@ -183,6 +184,87 @@ async def test_next_step_depends_on_the_last_decision(lesson, kb):
         await s.scope()
         prompts = [user for name, user in s.llm.calls if name == "StepDraft"]
     assert ["introduce" in prompts[0], "again" in prompts[1], "deeper" in prompts[2]] == [True] * 3
+
+
+def task(result, content="Przykład."):
+    return StepDraft(
+        content=content,
+        example=[f"1/3 + 1/2 = {result}"],
+        control_question="Oblicz 1/3 + 1/2.",
+        expected_answer=result,
+        equalities=[Equality(left="1/3 + 1/2", right=result)],
+    )
+
+
+def prompts(lesson, schema):
+    return [user for name, user in lesson.llm.calls if name == schema]
+
+
+async def test_expected_answer_is_for_the_judge_and_not_for_the_student(lesson, kb):
+    add(kb)
+    draft = task("tajne 5/6").model_copy(update={"example": []})
+    async with lesson(["5/6"], StepDraft=lambda user: draft) as s:
+        s.teach(Gap(topic="residua"))
+        await s.scope()
+        assert "tajne 5/6" in prompts(s, "DecisionDraft")[0]
+        assert not [m for m in s.student if "tajne" in str(m.content)]
+
+
+@pytest.mark.parametrize("example", [["$$2x = 6$$", " ", "- 2x + 6 = 0"], ["- $2x = 6$", "- - 2x + 6 = 0"]])
+async def test_worked_example_is_a_list_under_the_explanation(lesson, kb, example):
+    add(kb)
+    draft = StepDraft(content="Metoda.", example=example, control_question="?")
+    async with lesson(["dobrze"], StepDraft=lambda user: draft) as s:
+        s.teach(Gap(topic="residua"))
+        await s.scope()
+        assert s.told(G.KROK_NAUKI)[0].content["step"] == "Metoda.\n\n- $2x = 6$\n- - 2x + 6 = 0"
+
+
+async def test_gap_is_not_mastered_by_a_wrong_answer(lesson, kb):
+    add(kb)
+    verdicts = [DecisionDraft(correct=ok, decision="opanowana", feedback="") for ok in (False, True)]
+    async with lesson(["2/5", "5/6"], DecisionDraft=lambda user: verdicts.pop(0)) as s:
+        s.teach(Gap(topic="residua"))
+        await s.scope()
+        told = [m.content["decision"] for m in s.told(G.KONTROLA_ZROZUMIENIA) if "decision" in m.content]
+    assert told == ["powtórzenie", "opanowana"]
+
+
+@pytest.mark.parametrize(
+    "second, step, expected",
+    [("5/6", "Drugi.\n\n- 1/3 + 1/2 = 5/6", "5/6"), ("3/5", "Drugi.", "unknown"), (None, "Pierwszy.", "unknown")],
+    ids=["corrected", "still wrong", "model failure"],
+)
+async def test_step_with_a_wrong_calculation_is_written_once_more(lesson, kb, second, step, expected):
+    add(kb)
+    drafts = [task("2/5", "Pierwszy."), second and task(second, "Drugi.")]
+    refuted = lambda equalities: [e for e in equalities if e.right != "5/6"]
+    async with lesson(["5/6"], find_refuted=refuted, StepDraft=lambda user: drafts.pop(0) or broken(user)) as s:
+        s.teach(Gap(topic="residua"))
+        await s.scope()
+        assert "1/3 + 1/2 = 2/5" in prompts(s, "StepDraft")[1]
+        assert [m.content["step"] for m in s.told(G.KROK_NAUKI)] == [step]
+        # A result that is still doubtful is not taught and does not decide about the student.
+        assert expected in prompts(s, "DecisionDraft")[0].split("Expected answer:")[1]
+
+
+async def test_next_steps_know_the_interview_and_the_earlier_steps(lesson, kb):
+    add(kb, "residua i bieguny")
+    async with lesson(["moja odpowiedź", "dobrze"], DecisionDraft=decides("opanowana")) as s:
+        s.teach(Gap(topic="residua", evidence="Nie umiał dodać 1/4 i 1/2."), Gap(topic="bieguny"))
+        await s.scope()
+        first, second = prompts(s, "StepDraft")
+    assert "Nie umiał dodać 1/4 i 1/2." in first and "moja odpowiedź" not in first
+    assert all(text in second for text in ("Ile wynosi Res?", "moja odpowiedź", "opanowana"))
+
+
+async def test_repeated_step_does_not_go_back_to_the_interview(lesson, kb):
+    add(kb)
+    async with lesson(["źle", "dobrze"], DecisionDraft=decides("powtórzenie", "opanowana")) as s:
+        s.teach(Gap(topic="residua", evidence="Nie umiał dodać 1/4 i 1/2."))
+        await s.scope()
+        first, second = prompts(s, "StepDraft")
+    assert "1/4" in first and "1/4" not in second and "other data" in second
 
 
 @pytest.mark.parametrize("answer", ["", "refuse"])
@@ -437,7 +519,7 @@ async def test_slow_model_does_not_block_other_actors(lesson, kb):
 
     handlers = {
         "StepDraft": slow(StepDraft(content="a", control_question="?")),
-        "DecisionDraft": slow(DecisionDraft(decision="opanowana", feedback="")),
+        "DecisionDraft": slow(DecisionDraft(correct=True, decision="opanowana", feedback="")),
         "AnswerDraft": slow(AnswerDraft(answer="Tak.")),
     }
     async with lesson(["a"], **handlers) as s:

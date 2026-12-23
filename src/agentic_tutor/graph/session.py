@@ -361,7 +361,7 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
                 plan.give_up(gap)
                 return Command(goto="teacher_next", update=out.update(gaps=gaps))
 
-        step = tut.prepare_step(gap, fragments)
+        step = tut.prepare_step(gap, fragments, gaps)
         return Command(goto="teacher_check", update=out.update(gaps=gaps, current_step=step))
 
     def teacher_check(state: SessionGraphState) -> Command:
@@ -378,7 +378,7 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
         decision, feedback = tut.decide(step, reply.text)  # DecyzjaOKolejnymKroku
         gaps = [g.model_copy(deep=True) for g in state["gaps"]]
         plan = TeachingPlan(gaps, max_steps=settings.max_steps_per_gap)
-        plan.on_decision(next(g for g in gaps if g.id == step.gap_id), step, decision)
+        plan.on_decision(next(g for g in gaps if g.id == step.gap_id), step, reply.text, decision)
         out.to_student(tut.feedback_message(query, decision, feedback))  # shown with the next prompt
         return Command(goto="teacher_next", update=out.update(gaps=gaps, current_step=None))
 

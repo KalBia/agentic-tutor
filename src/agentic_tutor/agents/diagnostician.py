@@ -39,7 +39,9 @@ INTERVIEW_SYSTEM = """\
 You are the DIAGNOSTICIAN of a tutoring system. Prepare short diagnostic
 questions (in Polish) that reveal what the student does and does not know with
 respect to the learning goal. Base them on the knowledge-base fragments
-(e.g. archival exam tasks). Stay strictly within the scope of the goal."""
+(e.g. archival exam tasks). Stay strictly within the scope of the goal.
+When the goal is to calculate or solve something, at least one question is a short task
+with concrete data. Do not ask about the same thing twice."""
 
 ANALYSIS_SYSTEM = """\
 You are the DIAGNOSTICIAN of a tutoring system. Assess the student's answer to a
@@ -50,6 +52,9 @@ GAPS_SYSTEM = """\
 You are the DIAGNOSTICIAN of a tutoring system. From the interview, list the
 student's knowledge gaps with respect to the learning goal. Each gap is one
 narrow topic (a few words, in Polish) that can be taught in a few steps.
+Gaps must not overlap. Everything the student did wrong or did not know belongs to a gap; in
+its "evidence" write in one Polish sentence what they could not do, with the data of the
+question. Leave "evidence" empty when the interview does not show the gap.
 Include only topics within the scope of the goal. If there was no interview,
 list the core topics of the goal."""
 
@@ -65,6 +70,7 @@ class AnswerAnalysis(BaseModel):
 class GapItem(BaseModel):
     topic: str
     description: str = ""
+    evidence: str = ""
 
 
 class GapList(BaseModel):
@@ -123,7 +129,7 @@ class DiagnosticianAgent:
             key = item.topic.strip().lower()
             if key and key not in seen:
                 seen.add(key)
-                gaps.append(Gap(topic=item.topic.strip(), description=item.description))
+                gaps.append(Gap(topic=item.topic.strip(), description=item.description, evidence=item.evidence))
         if not gaps and not any((item.answer or "").strip() for item in interview):
             # Nothing is known about the student, so "no gaps" is only the model's mistake, and
             # the session would end with success without a single step.

@@ -1,5 +1,6 @@
 # Task history (newest first)
 
+- 2026-12-23 [Practical tasks](2026-12-23-practical-tasks.md) - worked examples, tasks to calculate, memory of the lesson
 - 2026-12-23 [Stricter Reviewer](2026-12-23-stricter-reviewer.md) - rejects what explains nothing; subject in web searches
 - 2026-12-23 [Relevant fragments of web pages](2026-12-23-web-fragments.md) - the best chunk of a page instead of its menu
 - 2026-12-22 [Web UI](2026-12-22-web-ui.md) - AgentStudenta in the browser: session flow, chat, mode choice, gaps

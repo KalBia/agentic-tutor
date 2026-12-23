@@ -1,4 +1,4 @@
-"""Checks of calculations with SymPy, the Reviewer's calculation tool (Report B, 10.2).
+"""Checks of calculations with SymPy, the calculation tool of the Reviewer and the Tutor (Report B, 10.2).
 
 It can only refute: an equality that is not refuted may be true, or outside of what SymPy
 can decide. The work is done by a child process (:mod:`.calculation_worker`), because SymPy
@@ -18,6 +18,13 @@ from pydantic import BaseModel
 MAX_EQUALITIES = 5
 MAX_LENGTH = 300  # characters of one side
 TIMEOUT = 20.0  # seconds for all equalities of a material
+
+#: For the prompts of the agents whose calculations are checked.
+SYNTAX = """\
++ - * / **, explicit multiplication, pi, E,
+I (imaginary unit), oo, sqrt, exp, ln, log (base 10), sin, cos, ... (radians),
+diff(f, x), limit(f, x, a), residue(f, z, a), integrate(f, x, a, b) with bounds,
+summation(f, k, a, b)."""
 
 _WORKER = Path(__file__).with_name("calculation_worker.py")
 

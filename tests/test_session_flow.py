@@ -51,6 +51,13 @@ def test_learning_steps_are_grounded_in_accepted_fragments(make_agents, kb):
             assert kb.get(fid).status is FragmentStatus.ACCEPTED
 
 
+def test_later_steps_see_the_earlier_ones_in_the_graph(make_agents):
+    agents = make_agents()
+    drive(agents, student(answer="dobrze policzone"))
+    first, second = [user for name, user in agents.tutor.llm.calls if name == "StepDraft"]
+    assert "dobrze policzone" not in first and "dobrze policzone" in second
+
+
 def test_session_is_closed_exactly_once_and_agents_are_notified(make_agents):
     agents = make_agents()
     state, _ = drive(agents, student("TUT"))

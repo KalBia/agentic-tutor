@@ -166,6 +166,21 @@ class GapState(StrEnum):
     UNCOVERED = "niepokryta"
 
 
+class StepDecision(StrEnum):
+    REPEAT = "powtórzenie"
+    DEEPEN = "pogłębienie"
+    MASTERED = "opanowana"
+
+
+class TaughtStep(BaseModel):
+    """A finished KROK, kept so that the next ones do not repeat it."""
+
+    content: str
+    question: str
+    answer: str
+    decision: StepDecision
+
+
 class Gap(BaseModel):
     """Luka w wiedzy. Never removed from the list; only its state changes."""
 
@@ -177,6 +192,8 @@ class Gap(BaseModel):
     steps_taken: int = 0
     depth: int = 0  # increased by the "deepen" decision
     announced: bool = False  # KomunikatLuki already sent for an uncovered gap
+    evidence: str = ""  # what the interview showed; the Tutor may not read the answers (Report B, 10.2)
+    taught: list[TaughtStep] = Field(default_factory=list)
 
 
 class InterviewItem(BaseModel):
@@ -194,9 +211,4 @@ class LearningStep(BaseModel):
     content: str
     control_question: str
     sources: list[str]  # fragment ids; non-empty (grounding)
-
-
-class StepDecision(StrEnum):
-    REPEAT = "powtórzenie"
-    DEEPEN = "pogłębienie"
-    MASTERED = "opanowana"
+    expected_answer: str = ""  # only for the Tutor, never sent to the student

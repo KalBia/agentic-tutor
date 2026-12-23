@@ -83,6 +83,7 @@ DEFAULT_HANDLERS: dict[str, Callable[[str], Any]] = {
     "GapList": lambda u: GapList(gaps=[GapItem(topic="twierdzenie o residuach"), GapItem(topic="szereg Laurenta")]),
     "StepDraft": lambda u: StepDraft(content="Residuum to współczynnik a_{-1}.", control_question="Ile wynosi Res?"),
     "DecisionDraft": lambda u: DecisionDraft(
+        correct=True,
         decision="opanowana" if "dobrze" in u.split("Student answer:")[-1] else "powtórzenie",
         feedback="ok",
     ),

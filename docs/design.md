@@ -13,7 +13,7 @@ the code base, and lists the implementation decisions the report leaves open.
 | Researcher | BADACZ | 1 / session | `agents/researcher.py`, as an actor `agents/researcher_actor.py` | material revision |
 | Reviewer | RECENZENT | **1 / subject**, shared | `agents/reviewer.py`, as an actor `agents/reviewer_actor.py` | verification (`REVIEWER_MODEL_NAME` may differ, §10.2); calculations are checked with SymPy |
 | Diagnostyk | DIAGNOSTYK | 0..1 / session | `agents/diagnostician.py`, as an actor `agents/diagnostician_actor.py` | questions, analysis, gap list |
-| Tutor | NAUCZYCIEL + MENTOR | 0..1 / session | `agents/tutor.py`, as an actor `agents/tutor_actor.py` | learning steps, decisions, answers |
+| Tutor | NAUCZYCIEL + MENTOR | 0..1 / session | `agents/tutor.py`, as an actor `agents/tutor_actor.py` | learning steps, decisions, answers; calculations of a step are checked with SymPy |
 
 `runtime.build_session_agents()` wires one session; pass an existing
 `ReviewerAgent` to share it between concurrent sessions of a subject (D4). The agents hold the
@@ -174,6 +174,13 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    holds for the progress of verification, which is read from the messages to the Reviewer.
 18. **A lost connection is ZakończenieSesji.** Nobody would answer the agents any more, so the session
    ends neutrally and the page cannot return to it.
+19. **A control question may be a task to calculate.** The report says that it checks the understanding
+   of a step, and allows the Tutor a calculation tool for control answers (10.2). The Tutor keeps an
+   expected answer (never sent), SymPy checks it where it can, and a gap is not *opanowana* after a
+   wrong answer. **A departure from the report:** it builds a step only from the found fragments; here
+   the rules and methods do come only from them, but the data of an example or a task may be the
+   model's own. What the interview showed reaches the Tutor inside the list of gaps (`Gap.evidence`),
+   because the Tutor may not read the answers (10.2).
 
 ## TODO
 

@@ -149,6 +149,13 @@ async def test_gap_is_covered_also_through_its_description(diagnosis):
         assert gap["fragment_ids"] == ["known"] and d.researcher == []
 
 
+async def test_tutor_gets_what_the_interview_showed(diagnosis):
+    found = GapList(gaps=[GapItem(topic="twierdzenie o residuach", evidence="Nie umiał policzyć całki.")])
+    async with diagnosis([says("nie wiem")] * 3, GapList=lambda user: found) as d:
+        _, (gap,) = await d.result()
+    assert gap["evidence"] == "Nie umiał policzyć całki."
+
+
 async def test_neither_a_person_nor_a_supplement_has_a_time_limit(diagnosis, monkeypatch):
     limits = record_time_limits(monkeypatch)
     async with diagnosis([says("a"), says("b")], [supplement(False)], GapList=gaps("biegun")) as d:

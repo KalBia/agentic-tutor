@@ -178,7 +178,7 @@ class StubLLM:
                 "w szereg Laurenta wokół z_0.",
                 control_question="Czym jest residuum funkcji w punkcie z_0?",
             ),
-            "DecisionDraft": lambda: DecisionDraft(decision=decision, feedback="Odpowiedź poprawna."),
+            "DecisionDraft": lambda: DecisionDraft(correct=True, decision=decision, feedback="Odpowiedź poprawna."),
         }
 
     def ask(self, system: str, user: str) -> str:

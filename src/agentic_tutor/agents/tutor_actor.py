@@ -103,7 +103,7 @@ class TutorActor(SessionActor):
             if not fragments:
                 plan.give_up(gap)
                 continue
-            step = await self._prepare_step(gap, fragments)
+            step = await self._prepare_step(gap, fragments, plan.gaps)
             if step is not None:
                 await self._take_step(plan, gap, step)
 
@@ -119,9 +119,9 @@ class TutorActor(SessionActor):
             fragments = self.agent.fragments_for_gap(self.subject, gap)
         return fragments
 
-    async def _prepare_step(self, gap: Gap, fragments: list[Fragment]) -> LearningStep | None:
+    async def _prepare_step(self, gap: Gap, fragments: list[Fragment], gaps: list[Gap]) -> LearningStep | None:
         """None when a source was withdrawn while the model was writing."""
-        step = await call_model(self.agent.prepare_step, gap, fragments, pauses=self.pauses)
+        step = await call_model(self.agent.prepare_step, gap, fragments, gaps, pauses=self.pauses)
         return step if self.agent.all_accepted(step.sources) else None
 
     async def _take_step(self, plan: TeachingPlan, gap: Gap, step: LearningStep) -> None:
@@ -131,7 +131,7 @@ class TutorActor(SessionActor):
         answer = await self._final_act(query)  # a refuse has no "answer", which means: repeat
         text = str(answer.content.get("answer") or "")
         decision, feedback = await call_model(self.agent.decide, step, text, pauses=self.pauses)
-        plan.on_decision(gap, step, decision)
+        plan.on_decision(gap, step, text, decision)
         self._send(self.agent.feedback_message(query, decision, feedback))
 
     # -- MENTOR ------------------------------------------------------------

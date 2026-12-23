@@ -33,7 +33,7 @@ from agentic_tutor.ontology import (
     VerdictKind,
 )
 from agentic_tutor.storage.knowledge_base import KnowledgeBase, KnowledgeBaseWriter
-from agentic_tutor.tools.calculations import Equality, find_refuted
+from agentic_tutor.tools.calculations import SYNTAX, Equality, find_refuted
 
 COURSE_REJECTION_REASONS = ("brak związku z celem nauki", "nieczytelny")
 TEACHES_NOTHING = "Materiał niczego nie wyjaśnia: brak definicji, metody i przykładu z rozwiązaniem."
@@ -64,10 +64,7 @@ system can check. For each one "quote" the words of the material, then write dow
 quote claims as "left" and "right". You are a copyist here: when the quoted result is
 wrong, the wrong result goes to "right". Do not correct it and do not calculate anything.
 Only equalities claimed to be true for all values of their variables; no definitions, no
-equations to solve, no approximations. Syntax: + - * / **, explicit multiplication, pi, E,
-I (imaginary unit), oo, sqrt, exp, ln, log (base 10), sin, cos, ... (radians),
-diff(f, x), limit(f, x, a), residue(f, z, a), integrate(f, x, a, b) with bounds,
-summation(f, k, a, b).
+equations to solve, no approximations. Syntax: """ + SYNTAX + """
 Example: quote "pochodna x^2 wynosi 3x", left "diff(x**2, x)", right "3*x".
 Leave the list empty when there is nothing to check."""
 
