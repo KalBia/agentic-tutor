@@ -1,0 +1,65 @@
+"""Checks of calculations with SymPy, the calculation tool of the Reviewer and the Tutor (Report B, 10.2).
+
+It can only refute: an equality that is not refuted may be true, or outside of what SymPy
+can decide. The work is done by a child process (:mod:`.calculation_worker`), because SymPy
+may need any amount of time and memory for a short expression.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import subprocess
+import sys
+from pathlib import Path
+
+from pydantic import BaseModel
+
+MAX_EQUALITIES = 5
+MAX_LENGTH = 300  # characters of one side
+TIMEOUT = 20.0  # seconds for all equalities of a material
+
+#: For the prompts of the agents whose calculations are checked.
+SYNTAX = """\
++ - * / **, explicit multiplication, pi, E,
+I (imaginary unit), oo, sqrt, exp, ln, log (base 10), sin, cos, ... (radians),
+diff(f, x), limit(f, x, a), residue(f, z, a), integrate(f, x, a, b) with bounds,
+summation(f, k, a, b)."""
+
+_WORKER = Path(__file__).with_name("calculation_worker.py")
+
+logger = logging.getLogger(__name__)
+
+
+class Equality(BaseModel):
+    left: str
+    right: str
+
+    def __str__(self) -> str:
+        return f"{self.left} = {self.right}"
+
+
+def find_refuted(equalities: list[Equality], *, timeout: float = TIMEOUT) -> list[Equality]:
+    """The equalities that are certainly false. Blocks for up to ``timeout`` seconds."""
+    checked = [e for e in equalities if max(len(e.left), len(e.right)) <= MAX_LENGTH][:MAX_EQUALITIES]
+    if not checked:
+        return []
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", str(_WORKER)],
+            input=json.dumps([[e.left, e.right] for e in checked]).encode(),
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            env={},  # ours holds the keys of the model API
+        )
+        output = done.stdout
+        if done.returncode:
+            logger.warning("Checking calculations failed: %s", done.stderr.decode(errors="replace")[-300:])
+    except subprocess.TimeoutExpired as error:
+        logger.warning("Checking calculations took more than %s s", timeout)
+        output = error.stdout or b""  # what was decided before the time ran out
+    except OSError as error:
+        logger.warning("Checking calculations is not possible: %s", type(error).__name__)
+        return []
+    return [e for e, line in zip(checked, output.decode().splitlines()) if line == "refuted"]

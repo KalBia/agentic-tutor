@@ -1,7 +1,10 @@
+import "@fontsource-variable/onest";
+import "@fontsource-variable/bricolage-grotesque";
+import "katex/dist/katex.min.css";
+import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./index.css";
-import App from "./App.tsx";
+import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

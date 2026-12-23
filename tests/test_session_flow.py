@@ -33,6 +33,12 @@ def test_tut_session_ends_with_success(make_agents):
         assert seq.index(earlier) < seq.index(later)
 
 
+def test_second_new_session_of_a_covered_subject_succeeds(make_agents):
+    for _ in range(2):
+        state, _ = drive(make_agents(), student("TUT"))
+        assert state["session"].termination is Termination.SUCCESS
+
+
 def test_learning_steps_are_grounded_in_accepted_fragments(make_agents, kb):
     agents = make_agents()
     state, _ = drive(agents, student("TUT"))
@@ -43,6 +49,13 @@ def test_learning_steps_are_grounded_in_accepted_fragments(make_agents, kb):
     for gap in state["gaps"]:
         for fid in gap.fragment_ids:
             assert kb.get(fid).status is FragmentStatus.ACCEPTED
+
+
+def test_later_steps_see_the_earlier_ones_in_the_graph(make_agents):
+    agents = make_agents()
+    drive(agents, student(answer="dobrze policzone"))
+    first, second = [user for name, user in agents.tutor.llm.calls if name == "StepDraft"]
+    assert "dobrze policzone" not in first and "dobrze policzone" in second
 
 
 def test_session_is_closed_exactly_once_and_agents_are_notified(make_agents):
@@ -62,6 +75,14 @@ def test_never_mastered_gap_becomes_uncovered_after_step_limit(make_agents):
     assert state["session"].termination is Termination.SUCCESS
     assert all(g.state is GapState.UNCOVERED for g in state["gaps"])
     assert G.KOMUNIKAT_LUKI in protocols(state)
+
+
+def test_feedback_after_a_control_answer_goes_from_the_tutor_to_the_student(make_agents):
+    agents = make_agents()
+    state, prompts = drive(agents, student("TUT"))
+    feedback = [m for m in state["transcript"] if "feedback" in m.content]
+    assert feedback and {(m.sender, m.receiver) for m in feedback} == {(agents.tutor.name, agents.student_name)}
+    assert any("feedback" in m.content for p in prompts for m in p.messages)
 
 
 def test_mut_session_answers_with_sources_and_ends_neutral(make_agents):

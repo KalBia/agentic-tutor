@@ -1,6 +1,7 @@
 import pytest
 
 from agentic_tutor.ontology import SourceType
+from agentic_tutor.tools import parsers
 from agentic_tutor.tools.documents import MaterialError, load_course_materials
 
 
@@ -11,6 +12,13 @@ def test_directory_loads_supported_files(tmp_path):
     materials = load_course_materials([tmp_path])
     assert [m.source for m in materials] == ["a.md#1", "b.txt#1"]
     assert all(m.source_type is SourceType.COURSE for m in materials)
+
+
+def test_broken_characters_of_a_pdf_are_replaced(tmp_path, monkeypatch):
+    (tmp_path / "a.pdf").write_bytes(b"%PDF")
+    monkeypatch.setattr(parsers, "pdf_to_text", lambda data: "Res \ud835 i \ud835\udc53")
+    [material] = load_course_materials([tmp_path])
+    assert material.content == "Res \ufffd i \U0001d453"  # half of a letter, and a whole one in two halves
 
 
 @pytest.mark.parametrize("name", ["missing.md", "noext"])

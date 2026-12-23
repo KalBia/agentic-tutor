@@ -12,7 +12,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "httpx>=0.27",
     "psycopg[binary]>=3.1",
-
+    "sympy>=1.13",
     # web interface (agentic_tutor.api)
     "fastapi>=0.115",
     "uvicorn>=0.30",

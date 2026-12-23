@@ -63,10 +63,10 @@ def fresh_db_url(db_url: str) -> Iterator[str]:
 def _default_review(user: str) -> ReviewAssessment:
     candidate = user.split("Candidate material", 1)[-1]
     if "NIE-NA-TEMAT" in candidate:
-        return ReviewAssessment(verdict="odrzucony", justification="Materiał nie dotyczy celu nauki.")
+        return ReviewAssessment(explains=True, verdict="odrzucony", justification="Materiał nie dotyczy celu nauki.")
     if "BŁĄD-MERYTORYCZNY" in candidate:
-        return ReviewAssessment(verdict="wymaga uzupełnienia", justification="Brakuje czynnika 2πi.")
-    return ReviewAssessment(verdict="zaakceptowany", justification="", topics=["residua"])
+        return ReviewAssessment(explains=True, verdict="wymaga uzupełnienia", justification="Brakuje czynnika 2πi.")
+    return ReviewAssessment(explains=True, verdict="zaakceptowany", justification="", topics=["residua"])
 
 
 DEFAULT_HANDLERS: dict[str, Callable[[str], Any]] = {
@@ -83,6 +83,7 @@ DEFAULT_HANDLERS: dict[str, Callable[[str], Any]] = {
     "GapList": lambda u: GapList(gaps=[GapItem(topic="twierdzenie o residuach"), GapItem(topic="szereg Laurenta")]),
     "StepDraft": lambda u: StepDraft(content="Residuum to współczynnik a_{-1}.", control_question="Ile wynosi Res?"),
     "DecisionDraft": lambda u: DecisionDraft(
+        correct=True,
         decision="opanowana" if "dobrze" in u.split("Student answer:")[-1] else "powtórzenie",
         feedback="ok",
     ),

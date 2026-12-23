@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -87,6 +87,7 @@ class MessageLog:
 
     def __init__(self) -> None:
         self._records: list[MessageRecord] = []
+        self._count = 0  # not the length of the list: see forget()
         self._lock = threading.Lock()
 
     def add(
@@ -94,8 +95,9 @@ class MessageLog:
     ) -> MessageRecord:
         """Log ``message`` as the next record, numbered 1, 2, ... in append order."""
         with self._lock:
+            self._count += 1
             record = MessageRecord(
-                seq=len(self._records) + 1,
+                seq=self._count,
                 timestamp=time.time(),
                 message=message,
                 delivered=delivered,
@@ -107,7 +109,13 @@ class MessageLog:
     def append(self, record: MessageRecord) -> None:
         """Append a ready-made record (its ``seq`` is kept as given)."""
         with self._lock:
+            self._count = max(self._count, record.seq)
             self._records.append(record)
+
+    def forget(self, names: Collection[str]) -> None:
+        """Drop the messages from and to these agents."""
+        with self._lock:
+            self._records = [r for r in self._records if not _concerns(r.message, names)]
 
     def __iter__(self) -> Iterator[MessageRecord]:
         return iter(self._records)
@@ -246,6 +254,12 @@ class MessageRouter:
         self._dead_letters.append(letter)
         return letter
 
+    def forget(self, names: Collection[str]) -> None:
+        """Drop everything kept about agents that are gone. A server runs for weeks, and the
+        messages of a session hold all its course materials."""
+        self._log.forget(names)
+        self._dead_letters[:] = [x for x in self._dead_letters if not _concerns(x.message, names)]
+
     def subscribe(self, observer: Observer) -> Callable[[], None]:
         """Get ``observer(record)`` called for every routed message, for live tracing.
 
@@ -266,6 +280,10 @@ class MessageRouter:
                 observer(record)
             except Exception:
                 _logger.exception("message observer %r failed", observer)
+
+
+def _concerns(msg: ACLMessage, names: Collection[str]) -> bool:
+    return msg.sender in names or msg.receiver in names
 
 
 def _iso(timestamp: float) -> str:

@@ -24,16 +24,23 @@ def request_supplement(
     The requester waits for the result (cycles are sequential within a
     session), which is why one Researcher per session suffices (§8).
     """
-    msg = ACLMessage(
+    msg = supplement_message(requester, researcher.name, request, session_id)
+    return msg, researcher.handle_request(msg)
+
+
+def supplement_message(
+    requester: str, researcher: str, request: SupplementRequest, session_id: str
+) -> ACLMessage:
+    """ŻądanieUzupełnienia."""
+    return ACLMessage(
         performative=Performative.REQUEST,
         sender=requester,
-        receiver=researcher.name,
+        receiver=researcher,
         protocol=InteractionProtocol.FIPA_REQUEST,
         gaia_protocol=GaiaProtocol.ZADANIE_UZUPELNIENIA,
         conversation_id=new_conversation_id(session_id, "uzup"),
         content=request.model_dump(mode="json"),
     )
-    return msg, researcher.handle_request(msg)
 
 
 def format_fragments(fragments: list[Fragment]) -> str:
