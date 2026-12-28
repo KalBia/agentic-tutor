@@ -251,17 +251,18 @@ async def test_unknown_subject_or_goal_cannot_be_continued(server, subject, goal
 
 
 @pytest.mark.asyncio
-async def test_subjects_that_share_a_file_are_not_mixed_up(server):
+@pytest.mark.parametrize("first, second", [("C", "C++"), ("Analiza zespolona", "Analiza_zespolona")])
+async def test_subjects_that_share_a_file_are_not_mixed_up(server, first, second):
     async with server() as s:
-        for subject in ("C", "C++"):
+        for subject in (first, second):
             page = s.page()
             page.start(subject, f"wskaźniki w {subject}")
             await page.until("mode_query")
             page.connection.leave()
             await page.until("session_closed")
-        assert s.goals() == {"C": [("wskaźniki w C", False)], "C++": [("wskaźniki w C++", False)]}
-        (source,) = s.sessions.library.sources("c++")
-        assert source.source == "https://x.pl/wskaźniki w C++"
+        assert s.goals() == {name: [(f"wskaźniki w {name}", False)] for name in (first, second)}
+        (source,) = s.sessions.library.sources(second.lower())
+        assert source.source == f"https://x.pl/wskaźniki w {second}"
 
 
 @pytest.mark.asyncio

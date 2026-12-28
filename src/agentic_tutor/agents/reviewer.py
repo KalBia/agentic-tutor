@@ -136,7 +136,10 @@ class ReviewerAgent:
         find_refuted: Callable[[list[Equality]], list[Equality]] = find_refuted,
     ):
         self.subject = subject
-        self.name = agent_name(AgentType.REVIEWER, subject.replace(" ", "_"))
+        # Subjects that differ only by a space or an underscore share a file of the knowledge
+        # base, but they must not share the Reviewer: it writes under its own subject.
+        scope = subject.replace("%", "%25").replace("_", "%5F").replace(" ", "_")
+        self.name = agent_name(AgentType.REVIEWER, scope)
         self.llm = llm
         self.kb = kb
         self.find_refuted = find_refuted
