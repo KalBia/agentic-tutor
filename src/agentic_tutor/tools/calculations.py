@@ -43,11 +43,11 @@ class Equality(BaseModel):
         return f"{self.left} = {self.right}"
 
 
-# "moduł liczby zespolonej" is an absolute value, so "moduł" alone is not on the list.
+# "moduł liczby zespolonej" is an absolute value and z_0 or z₂ is a point, so they must not match.
 _OTHER_ARITHMETIC = re.compile(
-    r"\bmod(?:ulo)?\b|[≡₂₈₆⊕]|\\[bp]mod\b|\\equiv\b|\\oplus\b|przystaj|kongruen|\bcongruen|modularn"
+    r"\bmod(?:ulo)?\b|[≡⊕]|\d\)?(?:₂|₈|₁₆)|\\[bp]mod\b|\\equiv\b|\\oplus\b|przystaj|kongruen|\bcongruen|modularn"
     r"|\breszt\w* z dzielenia|binarn|dwójkow|ósemkow|szesnastkow|\bbinary\b|\bhexadecimal\b|\boctal\b"
-    r"|\bbool|[ℤ]_|\bZ_\{?\w|\d\)?_\{?\(?(?:2|8|16)\b|\b0[bx][0-9a-f]",
+    r"|\bbool|[ℤ]_|(?-i:\bZ_\{?\w)|\d\)?_\{?\(?(?:2|8|16)\b|\b0[bx][0-9a-f]",
     re.IGNORECASE,
 )
 _CALCULUS = re.compile(r"\b(?:diff|limit|residue|integrate)\s*\(")

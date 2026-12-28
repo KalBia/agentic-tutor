@@ -231,7 +231,7 @@ class ReviewerAgent:
         reason = COURSE_REJECTION_REASONS[0] if not a.related_to_goal else COURSE_REJECTION_REASONS[1]
         return MaterialReview(
             Verdict(material_id=material.id, kind=VerdictKind.REJECTED, justification=reason),
-            registry_key=None if a.related_to_goal else unrelated_key(material.id, goal),
+            registry_key=unrelated_key(material.id, goal) if a.readable else None,
         )
 
     def _assess_external(self, material: Material, topic: str, reference: list[Fragment]) -> MaterialReview:

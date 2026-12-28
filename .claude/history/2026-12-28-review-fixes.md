@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Branch:** `week2`
-- **Status:** in progress
+- **Status:** done
 
 ## Summary
 A code review of the whole pull request found eight bugs and a test that failed at random. The user asked to fix all of them.
@@ -21,7 +21,7 @@ One commit per finding, the whole suite before each.
 - [x] Modular, binary and Boolean arithmetic is not refuted.
 - [x] Calculations are checked also under a lower memory limit of the system.
 - [x] A web address that cannot be decoded keeps its link.
-- [ ] Final review.
+- [x] Final review.
 
 ## Decisions
 - **The key of the registry contains the goal** for a course file rejected as unrelated, so neither the schema of SQLite nor
@@ -33,6 +33,9 @@ One commit per finding, the whole suite before each.
 
 ## Log
 - 2026-12-28: all fixes done, each with a test.
+- 2026-12-28, final review: one important remark, two minor. Accepted: the filter of modular arithmetic matched `z_0` and `z₂`,
+  so it switched off the check in texts on complex analysis; a file both unreadable and unrelated is skipped for every goal.
+  Rejected: `f \equiv 0` and "przystające" also match, but there a missed error costs less than a wrong correction.
 
 ## Left open
 - When the search failed but a course file was rejected, the student still hears about a lack of materials (decision 11 counts

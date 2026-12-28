@@ -246,7 +246,8 @@ def test_rejected_course_file_is_not_sent_again_after_loading_it_anew(make_agent
 
 
 @pytest.mark.parametrize(
-    "related, readable, sent_again", [(False, True, 1), (True, False, 0)], ids=["unrelated", "unreadable"]
+    "related, readable, sent_again", [(False, True, 1), (True, False, 0), (False, False, 0)],
+    ids=["unrelated", "unreadable", "both"],
 )
 def test_course_file_unrelated_to_one_goal_may_fit_another(make_agents, related, readable, sent_again):
     course = Material(title="w", content="Residua", source="w.pdf#1", source_type=SourceType.COURSE)

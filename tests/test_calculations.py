@@ -116,7 +116,8 @@ def test_other_arithmetic_is_not_checked_as_ordinary(text):
     assert in_ordinary_arithmetic([Equality(left="3 + 4", right="2"), derivative], text) == [derivative]
 
 
-@pytest.mark.parametrize("text", ["Moduł liczby zespolonej: 3 + 4 = 2", "$x_2 = 3 + 4 = 2$", "Model: 3 + 4 = 2"])
+@pytest.mark.parametrize("text", ["Moduł liczby zespolonej: 3 + 4 = 2", "$x_2 = 3 + 4 = 2$", "Model: 3 + 4 = 2",
+                                  "Punkt $z_0$, $z_{1} = 3 + 4 = 2$", "z₂ = 3 + 4 = 2"])
 def test_ordinary_arithmetic_is_still_checked(text):
     wrong = Equality(left="3 + 4", right="2")
     assert in_ordinary_arithmetic([wrong], text) == [wrong]
