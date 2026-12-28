@@ -23,6 +23,15 @@ export const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase("pl
 
 export type SourceName = { label: string; page: string; url: string | null; part: string | null };
 
+/** Older pages encode Polish letters in ISO-8859-2, which cannot be decoded here. */
+const decoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
 /** "wykład.md#2" and "https://host/page#2": the number is a part of the document. */
 export function readSource(source: string): SourceName {
   const part = /#(\d+)$/.exec(source)?.[1] ?? null;
@@ -31,7 +40,7 @@ export function readSource(source: string): SourceName {
   try {
     const url = new URL(base);
     const host = url.hostname.replace(/^www\./, "");
-    const last = decodeURIComponent(url.pathname.split("/").findLast(Boolean) ?? "");
+    const last = decoded(url.pathname.split("/").findLast(Boolean) ?? "");
     const page = last.replaceAll("_", " ").replace(/\.\w{2,5}$/, "");
     return { label: host, page: page || host, url: base, part };
   } catch {

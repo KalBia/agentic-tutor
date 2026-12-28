@@ -20,7 +20,10 @@ test("a source is split into a document and its part", () => {
     label: "x.pl", page: "Szereg Laurenta", url: "https://www.x.pl/wiki/Szereg_Laurenta.html", part: "3",
   });
   expect(readSource("https://x.pl/a#teoria").url).toBe("https://x.pl/a#teoria");
-  expect(readSource("https://x.pl/100%").url).toBeNull(); // cannot be decoded, still shown
+  expect(readSource("https://x.pl/ca%B3ki.html")).toEqual({ // ISO-8859-2: still a page with a link
+    label: "x.pl", page: "ca%B3ki", url: "https://x.pl/ca%B3ki.html", part: null,
+  });
+  expect(readSource("https://[").url).toBeNull(); // not an address, still shown
   expect(readSource("javascript:alert(1)").url).toBeNull();
 });
 
