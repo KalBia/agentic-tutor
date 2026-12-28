@@ -2,7 +2,7 @@ import pytest
 from conftest import SUBJECT, EmptySearch, FakeLLM
 
 from agentic_tutor.agents.researcher import SupplementCycle
-from agentic_tutor.agents.reviewer import ReviewAssessment
+from agentic_tutor.agents.reviewer import CourseAssessment, ReviewAssessment
 from agentic_tutor.config import Settings
 from agentic_tutor.ontology import (
     Fragment,
@@ -243,6 +243,20 @@ def test_rejected_course_file_is_not_sent_again_after_loading_it_anew(make_agent
         course = load_course_materials([tmp_path])
         counts.append(len(agents.researcher.run_cycle(request(initial=True, course=course))[0].verdicts))
     assert counts == [1, 0]
+
+
+@pytest.mark.parametrize(
+    "related, readable, sent_again", [(False, True, 1), (True, False, 0)], ids=["unrelated", "unreadable"]
+)
+def test_course_file_unrelated_to_one_goal_may_fit_another(make_agents, related, readable, sent_again):
+    course = Material(title="w", content="Residua", source="w.pdf#1", source_type=SourceType.COURSE)
+    llm = FakeLLM({"CourseAssessment": lambda user: CourseAssessment(related_to_goal=related, readable=readable)})
+    researcher = make_agents(llm=llm, search=EmptySearch()).researcher
+    counts = [
+        len(researcher.run_cycle(request(topic=goal, initial=True, course=[course]))[0].verdicts)
+        for goal in ("całki", "całki", "residua")
+    ]
+    assert counts == [1, 0, sent_again]
 
 
 def test_course_file_is_known_only_with_the_same_content(make_agents, kb):

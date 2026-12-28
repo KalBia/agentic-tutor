@@ -105,7 +105,8 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    registry rejections, so accepted materials are not re-verified (§9.1). A course file is
    known only when its content is the same too, because its source is just a file name. Course
    materials have an id derived from source and content, so a rejected file is recognised in
-   later sessions; as the registry is kept per subject, it is then skipped for every goal.
+   later sessions. An unreadable one is skipped for every goal of the subject, one unrelated to the
+   goal only for the same goal (its registry key contains the goal).
 6. **In-process agents.** Agents are Python objects exchanging `ACLMessage`s
    synchronously inside one LangGraph run; there is no message bus. Moving to a
    FIPA platform (e.g. SPADE) means turning each `handle_*` method into a behaviour.

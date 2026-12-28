@@ -39,7 +39,7 @@ from agentic_tutor.acl import (
     agent_name,
     new_conversation_id,
 )
-from agentic_tutor.agents.reviewer import ReviewerAgent, verdict_from_reply
+from agentic_tutor.agents.reviewer import ReviewerAgent, unrelated_key, verdict_from_reply
 from agentic_tutor.config import Settings
 from agentic_tutor.llm import LLM, describe, error_name
 from agentic_tutor.ontology import (
@@ -275,8 +275,11 @@ class ResearcherAgent:
         for material in [*request.course_materials, *found]:
             if material.id in skipped:
                 continue
+            is_course = material.source_type is SourceType.COURSE
+            if is_course and unrelated_key(material.id, request.goal) in skipped:
+                continue
             skipped.add(material.id)
-            if material.source_type is SourceType.COURSE:
+            if is_course:
                 # The source is only a file name: two students may have a different "wyklad1.pdf".
                 if (material.source, material.content) not in in_bwb:
                     course.append(material)

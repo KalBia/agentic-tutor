@@ -15,6 +15,7 @@ Liveness:  RECENZENT = (WERYFIKACJA | PRZEGLĄD)ω
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -115,6 +116,12 @@ class MaterialReview:
     verdict: Verdict
     topics: list[str] = field(default_factory=list)
     difficulty: int = 3
+    registry_key: str | None = None  # when the verdict does not concern the material alone
+
+
+def unrelated_key(material_id: str, goal: str) -> str:
+    """Key of a course material rejected as unrelated to ``goal``: it may fit another goal."""
+    return f"{material_id}@{hashlib.sha256(goal.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}"
 
 
 class ReviewerAgent:
@@ -173,7 +180,7 @@ class ReviewerAgent:
         """ZapisDoBWB or ZapisUzasadnienia."""
         verdict = review.verdict
         if verdict.kind is not VerdictKind.ACCEPTED:
-            self._writer.record_verdict(self.subject, material.id, verdict)
+            self._writer.record_verdict(self.subject, review.registry_key or material.id, verdict)
             return verdict
         # The Researcher skips known materials, but two sessions may send the same page
         # before either of them is verified.
@@ -220,7 +227,8 @@ class ReviewerAgent:
             return MaterialReview(accepted, a.topics, a.difficulty)
         reason = COURSE_REJECTION_REASONS[0] if not a.related_to_goal else COURSE_REJECTION_REASONS[1]
         return MaterialReview(
-            Verdict(material_id=material.id, kind=VerdictKind.REJECTED, justification=reason)
+            Verdict(material_id=material.id, kind=VerdictKind.REJECTED, justification=reason),
+            registry_key=None if a.related_to_goal else unrelated_key(material.id, goal),
         )
 
     def _assess_external(self, material: Material, topic: str, reference: list[Fragment]) -> MaterialReview:
