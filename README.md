@@ -11,6 +11,10 @@ learns either with a **Tutor** (diagnostic interview → knowledge gaps → step
 control questions) or in **question mode**. Every answer is *grounded* only in
 accepted BWB fragments, with sources.
 
+The Reviewer rejects external materials that explain nothing (exercises without
+solutions, menus, adverts) and checks their calculations with SymPy. The Tutor
+teaches with worked examples and tasks to calculate, not just theory.
+
 ```
 AgentStudenta ── StartSesji ──► Nadzorca (LOKAJ, deterministic)
                                   │ ZlecenieUzupełnieniaBazy
