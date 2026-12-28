@@ -78,7 +78,8 @@ class SupplementCycle:
     :meth:`on_failure`.
     """
 
-    def __init__(self, request: SupplementRequest, candidates: Iterable[Material], *, max_attempts: int = 3):
+    def __init__(self, request: SupplementRequest, candidates: Iterable[Material], *, max_attempts: int = 3,
+                 search_error: str | None = None):
         if not 1 <= max_attempts <= 3:
             raise ValueError(f"licznikPrób is limited to 3, got max_attempts={max_attempts}")
         self.request = request
@@ -86,7 +87,7 @@ class SupplementCycle:
         self.attempts = 0  # licznikPrób
         self.accepted_fragment_ids: list[str] = []
         self.verdicts: list[Verdict] = []
-        self.error: str | None = None
+        self.error = search_error  # without it, a failed search would look like a lack of materials
         self._candidates = deque(candidates)
         self.failures_in_a_row = 0
 
@@ -199,7 +200,10 @@ class ResearcherAgent:
             raise RuntimeError("run_cycle() calls the Reviewer object directly, but this Researcher has none")
         conversation_id = new_conversation_id(self.session_id, "weryf")
         exchanged: list[ACLMessage] = []
-        cycle = SupplementCycle(request, self.find_candidates(request), max_attempts=self.max_attempts)
+        candidates, search_error = self.find_candidates(request)
+        cycle = SupplementCycle(
+            request, candidates, max_attempts=self.max_attempts, search_error=search_error
+        )
 
         while (material := cycle.next_material()) is not None:
             # PrzekazanieMateriałów (request) → Werdykt (inform)
@@ -239,24 +243,26 @@ class ResearcherAgent:
             },
         )
 
-    def find_candidates(self, request: SupplementRequest) -> list[Material]:
-        """PoszukiwanieMateriałów: student materials first (initial order only), then search results."""
-        found = self.search_materials(request, SEARCH_LIMIT)
+    def find_candidates(self, request: SupplementRequest) -> tuple[list[Material], str | None]:
+        """PoszukiwanieMateriałów: student materials first (initial order only), then search results.
+        The second value names the error of a search that failed."""
+        found, error = self.search_materials(request, SEARCH_LIMIT)
         candidates = self.select_candidates(request, found)
         if self.needs_wider_search(found, candidates):
             # First, because each list has its least promising materials at the end.
-            found = self.search_materials(request, WIDER_SEARCH_LIMIT) + found
-            candidates = self.select_candidates(request, found)
-        return candidates
+            wider, error = self.search_materials(request, WIDER_SEARCH_LIMIT)
+            candidates = self.select_candidates(request, wider + found)
+        return candidates, error
 
-    def search_materials(self, request: SupplementRequest, limit: int) -> list[Material]:
-        """The search call alone: it reads nothing from the knowledge base, so it may run in a thread."""
+    def search_materials(self, request: SupplementRequest, limit: int) -> tuple[list[Material], str | None]:
+        """The search call alone: it reads nothing from the knowledge base, so it may run in a thread.
+        Returns the materials and the name of the error, if there was one."""
         query = " ".join(dict.fromkeys(filter(None, [request.topic, request.question])))  # in MUT they are equal
         try:
-            return list(self.search.search(request.subject, query, limit=limit))
+            return list(self.search.search(request.subject, query, limit=limit)), None
         except Exception as error:  # noqa: BLE001 - the student's materials can still be verified
             logger.warning("Search failed, continuing without external materials: %s", describe(error))
-            return []
+            return [], error_name(error)
 
     def select_candidates(self, request: SupplementRequest, found: list[Material]) -> list[Material]:
         """Drop duplicates, materials rejected earlier (verdict registry) and materials already in BWB."""

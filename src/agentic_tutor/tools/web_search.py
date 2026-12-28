@@ -76,6 +76,9 @@ class WebSearch(Protocol):
 
 class _HttpSearch:
     _name = "search"
+    #: Longer queries are rejected, and a goal or a question of a student may be much longer.
+    _max_query_chars: int
+    _max_query_words: int | None = None
 
     def __init__(
         self,
@@ -101,6 +104,14 @@ class _HttpSearch:
     def __exit__(self, *exc_info) -> None:
         self.close()
 
+    def _clip(self, query: str) -> str:
+        words = query.split()[: self._max_query_words]
+        text = " ".join(words)
+        if len(text) <= self._max_query_chars:
+            return text
+        clipped = text[: self._max_query_chars + 1].rpartition(" ")[0]
+        return clipped or text[: self._max_query_chars]  # one endless word
+
     def _request_json(self, method: str, url: str, **kwargs) -> dict:
         try:
             response = self._client.request(method, url, **kwargs)
@@ -125,6 +136,7 @@ class TavilySearch(_HttpSearch):
     """Tavily Search REST API (``https://docs.tavily.com/documentation/api-reference/endpoint/search``)."""
 
     _name = "tavily"
+    _max_query_chars = 1400  # the documentation: under 1500
 
     def search(self, query: str, *, limit: int = 5) -> list[SearchResult]:
         if limit <= 0:
@@ -134,7 +146,7 @@ class TavilySearch(_HttpSearch):
             TAVILY_SEARCH_URL,
             headers={"Authorization": f"Bearer {self._api_key}"},
             json={
-                "query": query,
+                "query": self._clip(query),
                 "max_results": min(limit, MAX_RESULTS_PER_REQUEST),
                 "search_depth": "basic",
                 "include_answer": False,
@@ -148,6 +160,8 @@ class BraveSearch(_HttpSearch):
     """Brave Search API, web results only (``https://api-dashboard.search.brave.com/api-reference/web/search/get``)."""
 
     _name = "brave"
+    _max_query_chars = 400
+    _max_query_words = 50
 
     def search(self, query: str, *, limit: int = 5) -> list[SearchResult]:
         if limit <= 0:
@@ -160,7 +174,7 @@ class BraveSearch(_HttpSearch):
                 "Accept": "application/json",
             },
             params={
-                "q": query,
+                "q": self._clip(query),
                 "count": min(limit, MAX_RESULTS_PER_REQUEST),
                 "result_filter": "web",
                 "text_decorations": "false",  # plain snippets, no <strong> tags
@@ -217,8 +231,8 @@ class WebMaterialSearch:
     ranking order, then the second best chunks, and so on (:func:`_best_first`).
     Lists of exercises and syllabuses go to the end (:func:`_teaches_little`).
 
-    A failing search request is logged and reported as "no results" so a
-    provider outage does not abort the student's session.
+    A failing search request raises :class:`SearchError`. The Researcher goes on
+    without external materials, but must know that they were not looked for.
     """
 
     def __init__(
@@ -252,11 +266,7 @@ class WebMaterialSearch:
         the Reviewer."""
         if limit <= 0:
             return []
-        try:
-            results = self.web_search.search(f"{query} ({subject})", limit=limit)
-        except SearchError as exc:
-            logger.error("Web search failed, continuing without external materials: %s", exc)
-            return []
+        results = self.web_search.search(f"{query} ({subject})", limit=limit)
 
         materials: list[Material] = []
         pages: list[tuple[SearchResult, list[str], list[int]]] = []

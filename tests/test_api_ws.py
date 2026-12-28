@@ -20,6 +20,7 @@ from agentic_tutor.api.websocket import Connection
 from agentic_tutor.ontology import Fragment, Material, SourceType
 from agentic_tutor.orchestrator import ActorSystem
 from agentic_tutor.storage.knowledge_base import KnowledgeBaseWriter
+from agentic_tutor.tools.web_search import SearchError
 
 GOAL = "twierdzenie o residuach"
 
@@ -152,6 +153,20 @@ async def test_goal_without_materials_is_a_gap_and_is_not_offered_later(server):
         assert (closed["termination"], closed["error"]) == ("porażka", None)
         assert [m["cause"] for m in page.seen if m["type"] == "gap"] == ["goal"]
         assert s.goals() == {}
+
+
+@pytest.mark.asyncio
+async def test_search_that_does_not_work_is_a_technical_error_and_not_a_gap(server):
+    class Broken:
+        def search(self, subject, query, *, limit=5):
+            raise SearchError("quota")
+
+    async with server(search=Broken()) as s:
+        page = s.page()
+        page.start()
+        closed = await page.until("session_closed")
+        assert (closed["termination"], closed["error"]) == ("porażka", "SearchError")
+        assert "gap" not in page.types()
 
 
 @pytest.mark.asyncio

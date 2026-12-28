@@ -205,7 +205,7 @@ def test_wider_search_keeps_the_least_promising_materials_at_the_end(make_agents
     search.search = lambda subject, query, *, limit: (
         [*known, exercise, other] if limit == 8 else [*known, lecture, exercise, other]
     )
-    candidates = make_agents(search=search).researcher.find_candidates(request())
+    candidates, _ = make_agents(search=search).researcher.find_candidates(request())
     assert [m.id for m in candidates] == [lecture.id, exercise.id, other.id]
 
 
@@ -224,6 +224,15 @@ def test_search_error_leaves_the_course_materials(make_agents):
     course = Material(title="w", content="Residua", source="w.pdf#1", source_type=SourceType.COURSE)
     result, _ = make_agents(search=BrokenSearch()).researcher.run_cycle(request(initial=True, course=[course]))
     assert sent(result) == [course.id]
+
+
+@pytest.mark.parametrize("broken_at", [8, 20], ids=["first search", "wider search"])
+def test_failed_search_is_an_error_and_not_a_lack_of_materials(make_agents, kb, broken_at):
+    search = ListSearch(*["znany"] * 8)
+    add_known(kb, search.materials)
+    search.search = lambda subject, query, *, limit: model_down("") if limit == broken_at else search.materials
+    result, _ = make_agents(search=search).researcher.run_cycle(request())
+    assert (result.success, result.error, result.verdicts) == (False, "ConnectionError", [])
 
 
 def test_rejected_course_file_is_not_sent_again_after_loading_it_anew(make_agents, tmp_path):

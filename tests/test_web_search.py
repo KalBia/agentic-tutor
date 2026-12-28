@@ -382,11 +382,26 @@ def test_a_rejected_web_page_is_not_sent_again_in_a_later_cycle(kb):
     assert sent == [["https://example.org/wyklad"], []]  # skipped: rejected in the register
 
 
-def test_search_failure_is_reported_as_no_materials():
+def test_search_failure_is_not_mistaken_for_no_materials():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(429, json={"detail": {"error": "slow down"}})
 
-    assert _adapter(handler).search("s", "residua") == []
+    with pytest.raises(SearchError):
+        _adapter(handler).search("s", "residua")
+
+
+@pytest.mark.parametrize("factory, chars, words", [(_tavily, 1500, 10**6), (_brave, 400, 50)], ids=["tavily", "brave"])
+@pytest.mark.parametrize("query", ["całka " * 4000, "x" * 20_000, "wielowyrazowe " * 40], ids=["words", "one word", "chars"])
+def test_long_query_is_cut_to_what_the_provider_accepts(factory, chars, words, query):
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params.get("q") or json.loads(request.content)["query"])
+        return httpx.Response(200, json={})
+
+    factory(handler).search(query)
+    assert 0 < len(sent[0]) <= chars and len(sent[0].split()) <= words
+    assert query.startswith(sent[0])
 
 
 def test_adapter_zero_limit_makes_no_request():

@@ -107,8 +107,10 @@ class ResearcherActor(SessionActor):
     async def _cycle(self, request: SupplementRequest) -> SupplementResult:
         """:meth:`ResearcherAgent.run_cycle` with the Werdykt arriving as a message."""
         conversation_id = new_conversation_id(self.agent.session_id, "weryf")
-        candidates = await self._find_candidates(request)
-        cycle = SupplementCycle(request, candidates, max_attempts=self.agent.max_attempts)
+        candidates, search_error = await self._find_candidates(request)
+        cycle = SupplementCycle(
+            request, candidates, max_attempts=self.agent.max_attempts, search_error=search_error
+        )
         while (material := cycle.next_material()) is not None:
             if cycle.failures_in_a_row and self.pauses:
                 # The Reviewer does not retry (others wait for it), and three quick failures
@@ -130,15 +132,15 @@ class ResearcherActor(SessionActor):
                 cycle.on_failure(material, error)
         return self.agent.result(cycle)
 
-    async def _find_candidates(self, request: SupplementRequest) -> list[Material]:
+    async def _find_candidates(self, request: SupplementRequest) -> tuple[list[Material], str | None]:
         """:meth:`ResearcherAgent.find_candidates` with the search in a thread. The knowledge base
         is read here, on the event loop: sessions share its connection and reads take no lock."""
-        found = await asyncio.to_thread(self.agent.search_materials, request, SEARCH_LIMIT)
+        found, error = await asyncio.to_thread(self.agent.search_materials, request, SEARCH_LIMIT)
         candidates = self.agent.select_candidates(request, found)
         if self.agent.needs_wider_search(found, candidates):
-            found = await asyncio.to_thread(self.agent.search_materials, request, WIDER_SEARCH_LIMIT) + found
-            candidates = self.agent.select_candidates(request, found)
-        return candidates
+            wider, error = await asyncio.to_thread(self.agent.search_materials, request, WIDER_SEARCH_LIMIT)
+            candidates = self.agent.select_candidates(request, wider + found)
+        return candidates, error
 
     async def _verify(self, material: Material, request: SupplementRequest, conversation_id: str) -> Verdict:
         message = self.agent.material_message(material, request, conversation_id, self.reviewer)
