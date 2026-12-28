@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from orchestrator_support import assert_no_leaked_tasks, wait_until
 from starlette.websockets import WebSocketDisconnect
 
+from agentic_tutor.agents.reviewer import ReviewAssessment
 from agentic_tutor.api.app import create_app
 from agentic_tutor.api.sessions import Uploads, WebSessions
 from agentic_tutor.api.websocket import Connection
@@ -250,7 +251,13 @@ async def test_subjects_that_share_a_file_are_not_mixed_up(server):
 
 @pytest.mark.asyncio
 async def test_goal_is_not_offered_when_the_student_leaves_before_all_materials_are_verified(server):
-    async with server() as s:
+    leave = threading.Event()
+
+    def slow(user):  # the page found on the web is still being verified when the student leaves
+        leave.wait(5)
+        return ReviewAssessment(explains=True, verdict="zaakceptowany", justification="")
+
+    async with server(llm=FakeLLM({"ReviewAssessment": slow})) as s:
         page = s.page()
         file = Material(title="w", content="Residuum", source="w.md", source_type=SourceType.COURSE)
         page.start(materials=[s.uploads.add([file])])
@@ -259,6 +266,7 @@ async def test_goal_is_not_offered_when_the_student_leaves_before_all_materials_
         assert "mode_query" not in page.types() and s.goals() == {}
         page.connection.leave()
         await page.until("session_closed")
+        leave.set()
         assert s.goals() == {}
 
 
