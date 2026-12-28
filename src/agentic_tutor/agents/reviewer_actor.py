@@ -36,7 +36,12 @@ class ReviewerActor(Actor):
         if material is None or not goal or not material.source:
             self._refuse(msg, "nieczytelny materiał albo brak celu nauki")
             return
-        if self.agent.is_withdrawn(material):
+        try:
+            withdrawn = self.agent.is_withdrawn(material)
+        except Exception as error:  # noqa: BLE001 - see _answer
+            self._send(self._failure_reply(msg, error, GaiaProtocol.WERDYKT))
+            return
+        if withdrawn:
             self._send(self.agent.withdrawn_message(msg))
             return
         await self._answer(msg, self._verify(msg, material, goal, topic or goal), GaiaProtocol.WERDYKT)
@@ -46,7 +51,11 @@ class ReviewerActor(Actor):
         if not (isinstance(fragment_id, str) and isinstance(description, str) and description.strip()):
             self._refuse(msg, "zgłoszenie nie wskazuje fragmentu albo nie opisuje niespójności")
             return
-        fragment = self.agent.reported_fragment(fragment_id)
+        try:
+            fragment = self.agent.reported_fragment(fragment_id)
+        except Exception as error:  # noqa: BLE001 - see _answer
+            self._send(self._failure_reply(msg, error, GaiaProtocol.WYNIK_PONOWNEJ_WERYFIKACJI))
+            return
         if fragment is None:
             self._send(self.agent.no_fragment_message(msg))
             return
@@ -71,11 +80,12 @@ class ReviewerActor(Actor):
         try:
             answer = await work
         except Exception as error:  # noqa: BLE001 - the other side waits, so an error is an answer too
-            logger.warning("%s could not complete %s: %s", self.name, msg.summary(), describe(error))
-            answer = msg.reply(
-                Performative.FAILURE, {"error": type(error).__name__}, gaia_protocol=result
-            )
+            answer = self._failure_reply(msg, error, result)
         self._send(answer)
+
+    def _failure_reply(self, msg: ACLMessage, error: Exception, result: GaiaProtocol) -> ACLMessage:
+        logger.warning("%s could not complete %s: %s", self.name, msg.summary(), describe(error))
+        return msg.reply(Performative.FAILURE, {"error": type(error).__name__}, gaia_protocol=result)
 
     def _send(self, msg: ACLMessage) -> None:
         self.tell(msg.receiver, msg)

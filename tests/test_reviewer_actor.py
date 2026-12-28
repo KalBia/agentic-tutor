@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from contextlib import asynccontextmanager
 
@@ -274,6 +275,23 @@ async def test_model_failure_is_reported_and_the_actor_works_on(subject, kb):
     acts = [(a.gaia_protocol, a.performative) for a in answers if a.performative is not P.AGREE]
     assert acts == [(G.WERDYKT, P.FAILURE), (G.WYNIK_PONOWNEJ_WERYFIKACJI, P.FAILURE), (G.WERDYKT, P.INFORM)]
     assert kb.get(saved.id).status is FragmentStatus.ACCEPTED
+
+
+async def test_unreadable_knowledge_base_is_reported_instead_of_leaving_the_sender_waiting(subject, kb, monkeypatch):
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    saved = fragment(kb)
+    monkeypatch.setattr(kb, "fragments", locked)
+    monkeypatch.setattr(kb, "get", locked)
+    async with subject() as s:
+        s.verify(material())
+        s.report(saved.id)
+        answers = await s.answers(2)
+    assert [(a.gaia_protocol, a.performative, a.content["error"]) for a in answers] == [
+        (G.WERDYKT, P.FAILURE, "OperationalError"),
+        (G.WYNIK_PONOWNEJ_WERYFIKACJI, P.FAILURE, "OperationalError"),
+    ]
 
 
 @pytest.mark.parametrize("what", ["verification", "report"])
