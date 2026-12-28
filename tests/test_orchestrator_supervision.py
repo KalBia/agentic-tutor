@@ -147,6 +147,68 @@ async def test_child_supervisor_that_gives_up_is_restarted_as_a_whole():
     await assert_no_leaked_tasks()
 
 
+async def test_independent_node_that_gives_up_stops_alone_and_its_names_are_free_again():
+    ended = []
+    async with ActorSystem() as system:
+        other = system.spawn("Tutor-s2", Echo)
+        node = system.add_supervisor("session-s1", on_end=ended.append)
+        node.spawn("Diagnostyk-s1", StartupCrasher, policy=STORM)
+        node.spawn("Tutor-s1", Echo)
+        await wait_until(lambda: ended)
+
+        assert ended == [node] and node.failure.actor_name == "Diagnostyk-s1"
+        assert system.failure is None and system.instance("Tutor-s2") is other
+        assert system.router.names == ["Tutor-s2"] and system.supervisor_names() == []
+        system.add_supervisor("session-s1", on_end=ended.append).spawn("Tutor-s1", Echo)
+        assert system.running("Tutor-s1")
+    assert len(ended) == 2  # stopping the system ends the nodes too
+    await assert_no_leaked_tasks()
+
+
+async def test_retired_node_stops_when_its_actors_have_read_their_mail():
+    ended = []
+
+    class Last(Slow):
+        async def on_pytanie(self, message):
+            node.retire()  # by one of its own actors
+            await super().on_pytanie(message)
+
+    async with ActorSystem() as system:
+        node = system.add_supervisor("session-s1", on_end=lambda node: ended.append(node) or 1 / 0)
+        last = node.spawn("Tutor-s1", Last, 0.01)
+        for question in "abc":
+            system.router.send(msg("Tutor-s1", content={"id": question}))
+        await wait_until(lambda: ended)
+        assert last.done == ["a", "b", "c"] and reasons(system) == []
+        assert not system.running("Tutor-s1") and node.failure is None and system.failure is None
+    assert ended == [node]
+    await assert_no_leaked_tasks()
+
+
+async def test_retiring_twice_stops_the_node_once():
+    async with ActorSystem() as system:
+        ended = []
+        node = system.add_supervisor("session-s1", on_end=ended.append)
+        node.spawn("Tutor-s1", Echo)
+        node.retire()
+        node.retire()
+        assert len([t for t in asyncio.all_tasks() if t.get_name() == "retire:session-s1"]) == 1
+        await wait_until(lambda: ended)
+    await assert_no_leaked_tasks()
+
+
+async def test_actor_that_never_finishes_does_not_hold_up_a_retired_node():
+    ended = []
+    async with ActorSystem(stop_timeout=0.05) as system:
+        node = system.add_supervisor("session-s1", on_end=ended.append)
+        stuck = node.spawn("Tutor-s1", Slow, 3600)
+        system.router.send(msg("Tutor-s1", content={"id": "never"}))
+        await wait_until(lambda: stuck.started)
+        node.retire()
+        await wait_until(lambda: ended)
+    await assert_no_leaked_tasks()
+
+
 async def test_graceful_stop_lets_an_actor_finish_its_current_message():
     async with ActorSystem() as system:
         slow = system.spawn("Tutor-s1", Slow, 0.05)

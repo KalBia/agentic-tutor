@@ -24,6 +24,7 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from agentic_tutor.ontology import Fragment, FragmentStatus, SourceType, Verdict, VerdictKind
 
@@ -52,6 +53,14 @@ CREATE TABLE IF NOT EXISTS subjects (
     subject TEXT PRIMARY KEY,
     goal    TEXT NOT NULL
 );
+-- Every goal whose materials were ready at least once (rule 2: a new session has a new goal).
+CREATE TABLE IF NOT EXISTS goals (
+    subject   TEXT NOT NULL,
+    goal      TEXT NOT NULL,
+    last_used TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    achieved  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (subject, goal)
+);
 -- Defence in depth: BWB is append-only.
 CREATE TRIGGER IF NOT EXISTS fragments_no_delete BEFORE DELETE ON fragments
 BEGIN SELECT RAISE(ABORT, 'BWB fragments are never deleted'); END;
@@ -75,6 +84,34 @@ class ScoredFragment:
     score: float
 
 
+# Older files have no table ``goals`` and only the last goal of a subject.
+_KEEP_LAST_GOALS = """
+INSERT INTO goals(subject, goal, last_used)
+SELECT s.subject, s.goal, max(f.created_at) FROM subjects s JOIN fragments f ON f.subject = s.subject
+GROUP BY s.subject
+"""
+
+
+@dataclass(frozen=True)
+class RememberedGoal:
+    goal: str
+    last_used: str  # UTC, "YYYY-MM-DD HH:MM:SS[.fff]"
+    achieved: bool  # some session with this goal ended with sukces
+
+
+@dataclass(frozen=True)
+class SourceSummary:
+    """A document in BWB: its fragments differ only in the part number."""
+
+    source: str
+    source_type: SourceType
+    added: str  # UTC, of its newest fragment
+    withdrawn: Literal["none", "some", "all"]
+
+
+_PART = re.compile(r"#\d+$")  # "wyklad.md#2", "https://...#2"
+
+
 class KnowledgeBase:
     """Read access to BWB and the verdict registry."""
 
@@ -84,7 +121,11 @@ class KnowledgeBase:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        tables = {row[0] for row in self._conn.execute("SELECT name FROM sqlite_master")}
         self._conn.executescript(_SCHEMA)
+        if "subjects" in tables and "goals" not in tables:
+            with self._conn:
+                self._conn.execute(_KEEP_LAST_GOALS)
         self._lock = threading.Lock()
 
     # -- fragments ---------------------------------------------------------
@@ -137,6 +178,22 @@ class KnowledgeBase:
             is not None
         )
 
+    def sources(self, subject: str) -> list[SourceSummary]:
+        """The documents of a subject, newest first; withdrawn ones too."""
+        rows = self._conn.execute(
+            "SELECT source, source_type, status, created_at FROM fragments WHERE subject = ?", (subject,)
+        )
+        documents: dict[tuple[str, str], list[sqlite3.Row]] = {}
+        for row in rows:
+            documents.setdefault((_PART.sub("", row["source"]), row["source_type"]), []).append(row)
+        summaries = []
+        for (source, source_type), parts in documents.items():
+            gone = sum(part["status"] == FragmentStatus.WITHDRAWN.value for part in parts)
+            withdrawn = "none" if not gone else "all" if gone == len(parts) else "some"
+            added = max(part["created_at"] for part in parts)
+            summaries.append(SourceSummary(source, SourceType(source_type), added, withdrawn))
+        return sorted(sorted(summaries, key=lambda s: s.source), key=lambda s: s.added, reverse=True)
+
     # -- verdict registry --------------------------------------------------
 
     def rejected_material_keys(self, subject: str) -> set[str]:
@@ -167,6 +224,29 @@ class KnowledgeBase:
                 "INSERT INTO subjects(subject, goal) VALUES (?, ?) "
                 "ON CONFLICT(subject) DO UPDATE SET goal = excluded.goal",
                 (subject, goal),
+            )
+
+
+    def subjects(self) -> list[str]:
+        """Subjects kept in this file: "C" and "C++" share one."""
+        rows = self._conn.execute("SELECT subject FROM fragments UNION SELECT subject FROM subjects")
+        return [row[0] for row in rows]
+
+    def goals(self, subject: str) -> list[RememberedGoal]:
+        """Earlier goals, last used first."""
+        rows = self._conn.execute(
+            "SELECT goal, last_used, achieved FROM goals WHERE subject = ? ORDER BY last_used DESC, goal",
+            (subject,),
+        )
+        return [RememberedGoal(goal, last_used, bool(achieved)) for goal, last_used, achieved in rows]
+
+    def record_goal(self, subject: str, goal: str, *, achieved: bool = False) -> None:
+        """Mark a goal as used now, and as achieved for good."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO goals(subject, goal, achieved) VALUES (?, ?, ?) ON CONFLICT(subject, goal) "
+                "DO UPDATE SET last_used = excluded.last_used, achieved = max(achieved, excluded.achieved)",
+                (subject, goal, achieved),
             )
 
 
@@ -239,5 +319,10 @@ def _row_to_fragment(row: sqlite3.Row) -> Fragment:
 
 def open_knowledge_base(data_dir: Path, subject: str) -> KnowledgeBase:
     """One SQLite file per subject (BWB is kept separately for each subject)."""
+    return KnowledgeBase(knowledge_base_path(data_dir, subject))
+
+
+def knowledge_base_path(data_dir: Path, subject: str) -> Path:
     slug = re.sub(r"[^\w]+", "_", subject.lower()).strip("_") or "default"
-    return KnowledgeBase(data_dir / f"{slug}.sqlite")
+    slug = slug.encode()[:200].decode(errors="ignore")  # a file name may have 255 bytes
+    return data_dir / f"{slug}.sqlite"

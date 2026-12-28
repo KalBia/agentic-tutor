@@ -71,6 +71,11 @@ CLOSING_TEXT = {
 }
 
 
+def parse_mode(choice: str) -> Mode | None:
+    """The student's answer to WybórTrybu; None when it is not one of the options."""
+    return {"TUT": Mode.TUT, "1": Mode.TUT, "MUT": Mode.MUT, "2": Mode.MUT}.get(choice.strip().upper())
+
+
 class SupervisorAgent:
     agent_type = AgentType.SUPERVISOR
 
@@ -118,14 +123,22 @@ class SupervisorAgent:
         )
 
     def close_messages(
-        self, state: SessionState, student: str, *, start: ACLMessage | None = None
+        self,
+        state: SessionState,
+        student: str,
+        *,
+        start: ACLMessage | None = None,
+        reason: str | None = None,
     ) -> list[ACLMessage]:
         """ZamknięcieSesji to the student (inform | failure) and to every active agent
         (cancel for conversations the Supervisor opened, inform otherwise).
 
         With ``start`` (the StartSesji request) the student's message is paired with it
-        (``in_reply_to``), as the act that closes the StartSesji conversation."""
+        (``in_reply_to``), as the act that closes the StartSesji conversation.
+        ``reason`` tells the student about a technical failure, which also ends neutrally."""
         content = {"termination": state.termination.value, "message": CLOSING_TEXT[state.termination]}
+        if reason:
+            content |= {"message": f"Sesja przerwana z powodu błędu technicznego ({reason}).", "reason": reason}
         perf = Performative.FAILURE if state.termination is Termination.FAILURE else Performative.INFORM
         closing = self._msg(perf, student, GaiaProtocol.ZAMKNIECIE_SESJI, state.start_conversation, content)
         msgs = [closing.model_copy(update={"in_reply_to": start.reply_with}) if start else closing]

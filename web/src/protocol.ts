@@ -1,147 +1,95 @@
-// Shared protocol types of the web API and a small WebSocket client for the session.
+// The web API as the page sees it: src/agentic_tutor/api/app.py and api/protocol.py.
 
-// ---------------------------------------------------------------------------
-// REST: POST /api/materials
-// ---------------------------------------------------------------------------
+export type Source = { id: string; source: string };
+export type Decision = "opanowana" | "pogłębienie" | "powtórzenie";
+export type Progress = "checking" | "accepted" | "rejected" | "failed";
+export type Outcome = "withdrawn" | "kept" | "refused" | "failed";
 
-export type FileReport = {
-  name: string;
-  status: "ok" | "error";
-  chunk_count: number;
-  error: string | null;
+export type ClientMessage =
+  | { type: "start_session"; subject: string; goal: string; new: boolean; materials: string[] }
+  | { type: "choose_mode"; id: string; mode: "TUT" | "MUT" }
+  | { type: "answer"; id: string; text: string | null }
+  | { type: "question"; id: string; text: string }
+  | { type: "report_inconsistency"; fragment_id: string; description: string }
+  | { type: "end_session" }
+  | { type: "ping" };
+
+export type ServerMessage =
+  | { type: "session_started"; session_id: string }
+  | { type: "source_progress"; source: string; status: Progress }
+  | { type: "mode_query"; id: string }
+  | { type: "interview_question"; id: string; text: string; number: number; of: number }
+  | { type: "learning_step"; text: string; sources: Source[] }
+  | { type: "control_question"; id: string; text: string }
+  | { type: "feedback"; decision: Decision; text: string }
+  | { type: "answer"; id: string; text: string; sources: Source[] }
+  | { type: "question_failed"; id: string }
+  | { type: "gap"; topic: string; cause: "goal" | "no_materials" | "step_limit" | "question"; id: string | null }
+  | { type: "inconsistency_result"; fragment_id: string; outcome: Outcome; text: string }
+  | { type: "session_closed"; termination: "sukces" | "neutralne" | "porażka"; error: string | null }
+  | { type: "pong" }
+  | { type: "error"; reason: string; detail: string; id: string | null };
+
+export type Goal = { goal: string; last_used: string; achieved: boolean };
+export type Subject = { subject: string; goals: Goal[] };
+export type Material = {
+  source: string;
+  type: "kurs" | "zewnętrzny";
+  added: string;
+  withdrawn: "none" | "some" | "all";
 };
-
-/** 200: a report per file. 400: the request itself was rejected (e.g. too many files). */
-export type UploadReport = { files: FileReport[] } | { detail: string };
+export type FileError = "no_name" | "unsupported_type" | "too_large" | "unreadable" | "no_text";
+export type FileReport = { name: string; status: "ok" | "error"; id: string | null; code: FileError | null };
 
 // Keep in sync with SUPPORTED_SUFFIXES in src/agentic_tutor/tools/parsers.py (checked by a test).
 export const ACCEPTED_EXTENSIONS = [".txt", ".md", ".pdf", ".pptx", ".html", ".htm"];
 export const MAX_UPLOAD_MB = 10;
+export const MAX_FILES = 100; // of one session, StartSession.materials
 
-export async function uploadMaterials(files: File[]): Promise<UploadReport> {
+async function get<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
+
+export const fetchSubjects = () => get<Subject[]>("/api/subjects");
+export const fetchMaterials = (subject: string) =>
+  get<Material[]>(`/api/materials?subject=${encodeURIComponent(subject)}`);
+
+/** One file per request, so that a large one does not hold back the others. */
+export async function uploadFile(file: File): Promise<FileReport> {
   const body = new FormData();
-  for (const file of files) body.append("files", file);
+  body.append("files", file);
   const response = await fetch("/api/materials", { method: "POST", body });
-  return (await response.json()) as UploadReport;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return ((await response.json()) as { files: FileReport[] }).files[0];
 }
 
-// ---------------------------------------------------------------------------
-// WebSocket: /api/ws/session — mirrors src/agentic_tutor/api/messages.py
-// ---------------------------------------------------------------------------
+/** One connection is one session. `onClose` comes once, also when it could not be opened. */
+export class Connection {
+  private socket: WebSocket;
+  private closed = false;
 
-export type StartSessionPayload = { goal: string | null; materials: string[] };
-
-export type ClientMessage =
-  | { type: "start_session"; payload: StartSessionPayload }
-  | { type: "message"; payload: { text: string } }
-  | { type: "ping"; payload: Record<string, never> };
-
-export type ServerMessage =
-  | {
-      type: "system";
-      payload: { event: "session_started"; session_id: string };
-    }
-  | { type: "ack"; payload: { seq: number; echo: string } }
-  | { type: "pong"; payload: Record<string, unknown> }
-  | { type: "error"; payload: { reason: string; detail: string } };
-
-export type ConnectionState = "idle" | "connecting" | "open" | "closed";
-
-function parseServerMessage(data: unknown): ServerMessage | null {
-  if (typeof data !== "object" || data === null || !("type" in data))
-    return null;
-  const type = (data as { type: unknown }).type;
-  if (
-    type !== "system" &&
-    type !== "ack" &&
-    type !== "pong" &&
-    type !== "error"
-  )
-    return null;
-  return data as ServerMessage;
-}
-
-/**
- * One connection to `/api/ws/session`, opened lazily on the first `send()`.
- * After a disconnect the next `send()` opens a new connection (and so a new session).
- * The server answers every frame with exactly one reply, in the order received.
- */
-export class SessionSocket {
-  state: ConnectionState = "idle";
-  private listeners = new Set<() => void>();
-  private messageListeners = new Set<(message: ServerMessage) => void>();
-  private socket: WebSocket | null = null;
-  private opening: Promise<void> | null = null;
-  private sessionStart: Promise<void> | null = null;
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
-  /** Registers a handler for server messages; the returned function removes it. */
-  subscribeMessages(listener: (message: ServerMessage) => void): () => void {
-    this.messageListeners.add(listener);
-    return () => this.messageListeners.delete(listener);
+  constructor(start: ClientMessage, onMessage: (message: ServerMessage) => void, onClose: () => void) {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    this.socket = new WebSocket(`${scheme}://${location.host}/api/ws/session`);
+    this.socket.onopen = () => this.send(start);
+    this.socket.onmessage = (event: MessageEvent<string>) => {
+      if (!this.closed) onMessage(JSON.parse(event.data) as ServerMessage);
+    };
+    this.socket.onclose = () => {
+      if (!this.closed) onClose();
+      this.closed = true;
+    };
   }
 
-  get connected(): boolean {
-    return this.socket?.readyState === WebSocket.OPEN;
+  send(message: ClientMessage): void {
+    if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
-  async send(message: ClientMessage): Promise<void> {
-    if (!this.connected) await this.open();
-    this.socket?.send(JSON.stringify(message));
-  }
-
-  /**
-   * Sends `start_session` once per connection: messages sent before the socket
-   * is open wait for that one start instead of starting the session again.
-   */
-  startSession(payload: StartSessionPayload): Promise<void> {
-    this.sessionStart ??= this.send({ type: "start_session", payload }).catch(
-      (error: unknown) => {
-        this.sessionStart = null; // a failed start may be retried
-        throw error;
-      },
-    );
-    return this.sessionStart;
-  }
-
+  /** The server ends the session of a closed connection by itself. */
   close(): void {
-    this.socket?.close();
-  }
-
-  private setState(state: ConnectionState): void {
-    this.state = state;
-    this.listeners.forEach((listener) => listener());
-  }
-
-  private open(): Promise<void> {
-    if (this.connected) return Promise.resolve();
-    this.opening ??= new Promise<void>((resolve, reject) => {
-      const scheme = location.protocol === "https:" ? "wss" : "ws";
-      const url = `${scheme}://${location.host}/api/ws/session`;
-      const socket = new WebSocket(url);
-      this.socket = socket;
-      this.setState("connecting");
-      socket.onopen = () => {
-        this.opening = null;
-        this.setState("open");
-        resolve();
-      };
-      socket.onmessage = (event: MessageEvent<string>) => {
-        const message = parseServerMessage(JSON.parse(event.data));
-        if (message)
-          this.messageListeners.forEach((listener) => listener(message));
-      };
-      socket.onclose = () => {
-        this.opening = null;
-        this.sessionStart = null; // the next connection is a new session
-        this.setState("closed");
-        reject(new Error("The server closed the connection."));
-      };
-    });
-    return this.opening;
+    this.closed = true;
+    this.socket.close();
   }
 }

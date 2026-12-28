@@ -10,6 +10,10 @@ node gives up: it stops its subtree and reports the failure to its parent,
 which applies its own policy to the *node*. The root node is the
 :class:`ActorSystem`, which stops the whole tree instead of escalating.
 
+An independent node (``add_supervisor(name, on_end=...)``) is the exception: when it gives
+up, only its own subtree stops. Sessions are such nodes, so that one failing session does
+not take the others with it.
+
 Stopping is graceful: every actor is asked to finish the message it is
 processing, and only actors still busy after the grace period are cancelled.
 A handler that is waiting in :meth:`~agentic_tutor.orchestrator.actor.Actor.ask`
@@ -41,6 +45,9 @@ DEFAULT_STOP_TIMEOUT = 5.0
 """Seconds a stopped actor gets to finish its current message before it is cancelled."""
 
 _logger = logging.getLogger(__name__)
+
+OnEnd = Callable[["ActorSupervisor"], None]
+"""Called with an independent node that has stopped, for whatever reason."""
 
 ActorFactory = Callable[[], Actor]
 """Builds one actor instance; called again on every restart, so it must return a fresh object."""
@@ -95,12 +102,14 @@ class ActorSupervisor:
         policy: RestartPolicy | None = None,
         parent: ActorSupervisor | None = None,
         stop_timeout: float = DEFAULT_STOP_TIMEOUT,
+        on_end: OnEnd | None = None,
     ) -> None:
         self.name = name
         self.router = router
         self.policy = policy if policy is not None else RestartPolicy()
         self.stop_timeout = stop_timeout
         self.parent = parent
+        self._on_end = on_end
         self._actors: dict[str, _ActorChild] = {}
         self._nodes: dict[str, ActorSupervisor] = {}
         self._node_restarts: dict[str, list[float]] = {}
@@ -146,11 +155,21 @@ class ActorSupervisor:
         self._start(child)
         return cast(Actor, child.instance)
 
-    def add_supervisor(self, name: str) -> ActorSupervisor:
-        """Add a child supervisor node; its children are spawned on the returned node."""
+    def add_supervisor(self, name: str, *, on_end: OnEnd | None = None) -> ActorSupervisor:
+        """Add a child supervisor node; its children are spawned on the returned node.
+
+        With ``on_end`` the node is independent. When it gives up, or after :meth:`retire`, it
+        is not restarted and nothing is escalated: it is stopped, leaves the tree and is
+        passed to ``on_end`` (:attr:`failure` tells why it gave up).
+        """
         self._check_new_child(name)
         node = ActorSupervisor(
-            name, self.router, policy=self.policy, parent=self, stop_timeout=self.stop_timeout
+            name,
+            self.router,
+            policy=self.policy,
+            parent=self,
+            stop_timeout=self.stop_timeout,
+            on_end=on_end,
         )
         self._nodes[name] = node
         return node
@@ -227,6 +246,25 @@ class ActorSupervisor:
         if self._done is not None:
             self._done.set()
 
+    def retire(self) -> None:
+        """Stop this node as soon as its actors have read their mail (or after ``stop_timeout``).
+
+        Returns at once, so an actor of the node may call it from its handler.
+        """
+        if not self._stopping and self._escalation is None:
+            self._escalation = asyncio.create_task(self._retire(), name=f"retire:{self.name}")
+
+    async def _retire(self) -> None:
+        deadline = time.monotonic() + self.stop_timeout
+        while self._busy() and time.monotonic() < deadline:
+            await asyncio.sleep(0.005)
+        await self._stop_children(self.stop_timeout)
+
+    def _busy(self) -> bool:
+        return any(
+            self.running(name) and not self._actor(name).idle for name in self._actors
+        ) or any(node._busy() for node in self._nodes.values())
+
     def _begin_stop(self) -> None:
         self._stopping = True
         for name in self._actors:
@@ -276,8 +314,18 @@ class ActorSupervisor:
                 self.router.unregister(name)
             self._actors[name].task = None
         self._escalation = None
-        for node in self._nodes.values():
+        for node in list(self._nodes.values()):
             node._finalize()
+        if self._on_end is not None and self.parent is not None:
+            self._leave(self.parent, self._on_end)
+
+    def _leave(self, parent: ActorSupervisor, on_end: OnEnd) -> None:
+        if parent._nodes.pop(self.name, None) is None:
+            return  # stopped once already
+        try:
+            on_end(self)
+        except Exception:
+            _logger.exception("on_end of supervisor %r failed", self.name)
 
     # -- monitoring --------------------------------------------------------
 
@@ -351,6 +399,8 @@ class ActorSupervisor:
         if self.parent is None:
             _logger.error("supervision tree gave up (%s); the whole tree is stopped", failure)
             cast(asyncio.Event, self._done).set()
+        elif self._on_end is not None:
+            _logger.error("supervisor %r gave up (%s); the others go on", self.name, failure)
         else:
             _logger.error(
                 "supervisor %r gave up (%s); escalating to %r",

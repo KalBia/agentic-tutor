@@ -36,16 +36,16 @@ Timebox: 90 minutes, one person drives, the other three follow; no database and 
 - [x] FastAPI + WebSocket skeleton and React (Vite) app with file upload (AZ)
 - [x] 1.5 h prototype block: prototype.py runs the full TUT happy path with a stubbed LLM and logs every message (all)
 - [x] Logged FIPA-ACL messages verified against Report B chapters 5 and 11 (all)
-  - Result: [`prototype-verification.md`](prototype-verification.md) (30 of 31 messages conform; 1 open point for the team, 1 deviation fixed).
+  - Result: [`prototype-verification.md`](prototype-verification.md) (30 of 32 messages conform; 1 open point and 1 addition for the team to confirm, 1 deviation fixed).
 
 ### Week 2 (9–15 Dec): implement the six agent types
 
-- [ ] Nadzorca: state machine per the 28 rules, routing, exactly-once session close, ZamknięcieSesji broadcast, durable session state (KB)
-- [ ] Researcher: candidate list, PrzekazanieMateriałów / Werdykt loop, attempt counter (max 3, external materials only), WynikUzupełnienia (MG)
-- [ ] Reviewer: three verdicts with justifications, BWB writes, verdict register, withdrawal on ZgłoszenieNiespójności, SymPy sandbox check (AM)
-- [ ] Diagnostyk: diagnostic interview, gap list, BWB coverage check, pre-emptive fill requests (AZ)
-- [ ] Tutor: NAUCZYCIEL step loop and MENTOR Q&A, grounding with sources only from accepted fragments (AZ)
-- [ ] Web UI: session flow, mode choice, chat view, gap-message display (AZ)
+- [x] Nadzorca: state machine per the 28 rules, routing, exactly-once session close, ZamknięcieSesji broadcast, durable session state (KB)
+- [x] Researcher: candidate list, PrzekazanieMateriałów / Werdykt loop, attempt counter (max 3, external materials only), WynikUzupełnienia (MG)
+- [x] Reviewer: three verdicts with justifications, BWB writes, verdict register, withdrawal on ZgłoszenieNiespójności, SymPy sandbox check (AM)
+- [x] Diagnostyk: diagnostic interview, gap list, BWB coverage check, pre-emptive fill requests (AZ)
+- [x] Tutor: NAUCZYCIEL step loop and MENTOR Q&A, grounding with sources only from accepted fragments (AZ)
+- [x] Web UI: session flow, mode choice, chat view, gap-message display (AZ)
 
 ### Week 3 (16–22 Dec): integration, tests, verification, docs
 

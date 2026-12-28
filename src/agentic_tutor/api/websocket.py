@@ -1,106 +1,135 @@
-"""``WS /api/ws/session`` — the student's connection to the tutor (skeleton).
-
-One connection holds one :class:`SessionConnection`. Week 2 attaches the agent
-runtime to it; for now the connection only tracks the protocol state and
-acknowledges messages.
-"""
+"""``WS /api/ws/session``: one connection is one session of one student."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import TypeAdapter, ValidationError
 
-from agentic_tutor.api.messages import (
-    Ack,
-    AckPayload,
-    ClientMessage,
-    Error,
-    ErrorPayload,
-    ErrorReason,
-    Message,
-    Ping,
-    Pong,
-    ServerMessage,
-    StartSession,
-    System,
-    SystemPayload,
-)
-from agentic_tutor.ontology import new_id
+from agentic_tutor.api import protocol as p
+from agentic_tutor.api.sessions import Emit, WebSession, WebSessions
+from agentic_tutor.api.student import RejectedError
+from agentic_tutor.llm import describe
+from agentic_tutor.ontology import Termination
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-CLIENT_MESSAGE_TYPES = frozenset({"start_session", "message", "ping"})
-_client_message = TypeAdapter[ClientMessage](ClientMessage)  # type: ignore[valid-type]
+_client_message: TypeAdapter[p.ClientMessage] = TypeAdapter(p.ClientMessage)
 
 
-class SessionConnection:
-    """Per-connection session state: protocol bookkeeping only until Week 2."""
+class Connection:
+    """What the frames of one connection mean. Replies and the words of the agents all go
+    through ``emit``, in order."""
 
-    def __init__(self) -> None:
-        self.session_id: str | None = None
-        self.received = 0  # number of acknowledged student messages
+    def __init__(self, sessions: WebSessions, emit: Emit) -> None:
+        self.sessions = sessions
+        self.emit = emit
+        self.session: WebSession | None = None
 
-    @property
-    def started(self) -> bool:
-        return self.session_id is not None
-
-    def handle(self, raw: str) -> ServerMessage:
-        """Parses one text frame and returns the reply (never raises on bad input)."""
+    def receive(self, raw: str) -> None:
+        """Handle one text frame; bad input is answered with ``error`` and changes nothing."""
         try:
-            data = json.loads(raw)
-        except ValueError as exc:
-            return _error("malformed_json", f"invalid JSON: {exc.msg}")
-        if not isinstance(data, dict):
-            return _error("malformed_json", "the message must be a JSON object")
+            self._dispatch(_parse(raw))
+        except RejectedError as rejected:
+            self.emit(rejected.error)
+
+    def leave(self) -> None:
+        """The student is gone, so nobody would answer the agents any more."""
+        if self.session is not None:
+            self.session.student.end()
+
+    def _dispatch(self, message: p.ClientMessage) -> None:
+        if isinstance(message, p.Ping):
+            self.emit(p.Pong())
+            return
+        if isinstance(message, p.StartSession):
+            if self.session is not None:
+                raise RejectedError("session_already_started", "one session per connection")
+            self._start(message)
+            return
+        if self.session is None:
+            raise RejectedError("session_not_started", "send start_session first")
+        student = self.session.student
+        match message:
+            case p.ChooseMode():
+                student.choose_mode(message.id, message.mode)
+            case p.Answer():
+                student.answer(message.id, message.text)
+            case p.Question():
+                student.ask_question(message.id, message.text)
+            case p.ReportInconsistency():
+                student.report(message.fragment_id, message.description)
+            case p.EndSession():
+                student.end()
+
+
+    def _start(self, message: p.StartSession) -> None:
         try:
-            message = _client_message.validate_python(data)
-        except ValidationError as exc:
-            if "type" in data and data["type"] not in CLIENT_MESSAGE_TYPES:
-                return _error("unknown_type", f"unknown message type: {data['type']!r}")
-            return _error("invalid_message", _format(exc))
-        return self._dispatch(message)
-
-    def _dispatch(self, message: ClientMessage) -> ServerMessage:
-        if isinstance(message, Ping):
-            return Pong()
-        if isinstance(message, StartSession):
-            if self.started:
-                return _error("session_already_started", f"session {self.session_id} is running")
-            self.session_id = new_id("sesja")
-            return System(payload=SystemPayload(event="session_started", session_id=self.session_id))
-        assert isinstance(message, Message)
-        if not self.started:
-            return _error("session_not_started", 'send {"type": "start_session"} first')
-        self.received += 1
-        return Ack(payload=AckPayload(seq=self.received, echo=message.payload.text))
+            self.session = self.sessions.start(message, self.emit)
+        except RejectedError:
+            raise
+        except Exception as error:  # noqa: BLE001 - e.g. a wrong model address or an unwritable file
+            logger.error("A session could not be started: %s", describe(error))
+            self.emit(p.SessionClosed(termination=Termination.NEUTRAL, error=type(error).__name__))
 
 
-def _error(reason: ErrorReason, detail: str) -> Error:
-    return Error(payload=ErrorPayload(reason=reason, detail=detail))
+def _parse(raw: str) -> p.ClientMessage:
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError) as error:
+        raise RejectedError("malformed_json", str(error)) from None
+    if not isinstance(data, dict):
+        raise RejectedError("malformed_json", "a message is a JSON object")
+    try:
+        return _client_message.validate_python(data)
+    except ValidationError as error:
+        if str(data.get("type")) not in p.CLIENT_MESSAGE_TYPES:
+            raise RejectedError("unknown_type", f"unknown message type: {data.get('type')!r}") from None
+        fields = [".".join(map(str, e["loc"][1:])) for e in error.errors()]
+        raise RejectedError("invalid_message", f"wrong fields: {', '.join(fields)}") from None
 
 
-def _format(exc: ValidationError) -> str:
-    locs = [".".join(str(part) for part in error["loc"]) or "<root>" for error in exc.errors()]
-    return f"invalid message: {'; '.join(locs)}"
+def same_origin(websocket: WebSocket) -> bool:
+    """Browsers let any page open a WebSocket to localhost, so a strange page could start
+    sessions here. They always send Origin; other programs need not."""
+    origin = websocket.headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
 
 
 @router.websocket("/session")
 async def session_socket(websocket: WebSocket) -> None:
+    if not same_origin(websocket):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
-    connection = SessionConnection()
+    outgoing: asyncio.Queue[p.ServerMessage] = asyncio.Queue()
+    connection = Connection(websocket.app.state.sessions, outgoing.put_nowait)
+    writer = asyncio.create_task(_write(websocket, outgoing))
     try:
-        while True:
-            frame = await websocket.receive()
-            if frame["type"] == "websocket.disconnect":
-                break
-            if frame["type"] != "websocket.receive":
-                continue
-            if "text" not in frame:
-                reply: ServerMessage = _error("binary_frame", "send JSON as a text frame")
+        while (frame := await websocket.receive())["type"] != "websocket.disconnect":
+            if frame.get("text") is None:
+                outgoing.put_nowait(p.Error(reason="binary_frame", detail="send JSON as a text frame"))
             else:
-                reply = connection.handle(frame["text"])
-            await websocket.send_text(reply.model_dump_json())
+                connection.receive(frame["text"])
     except WebSocketDisconnect:
         pass
+    except Exception as error:
+        # Without the text of the frame: it is what the student wrote.
+        logger.error("The connection of a session failed: %s", describe(error))
+        raise
+    finally:
+        connection.leave()
+        writer.cancel()
+        await asyncio.gather(writer, return_exceptions=True)
+
+
+async def _write(websocket: WebSocket, outgoing: asyncio.Queue[p.ServerMessage]) -> None:
+    while True:
+        message = await outgoing.get()
+        await websocket.send_text(message.model_dump_json())

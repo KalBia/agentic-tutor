@@ -46,10 +46,19 @@ class Termination(StrEnum):
 
 
 class LearningGoal(BaseModel):
-    """Cel nauki — topic and scope of the student's learning."""
+    """Cel nauki — topic and scope of the student's learning.
+
+    One object per session, shared by the Researcher, who stores what the student sent,
+    and the Diagnostyk. The goal remembered per subject cannot serve them, because another
+    session of the subject may replace it at any time.
+    """
 
     subject: str
-    description: str
+    description: str = ""
+
+    @property
+    def text(self) -> str:
+        return self.description or self.subject
 
 
 class SourceType(StrEnum):
@@ -121,7 +130,7 @@ class SupplementRequest(BaseModel):
     """Content of ZlecenieUzupełnieniaBazy (initial) or ŻądanieUzupełnienia (point)."""
 
     subject: str
-    goal: str
+    goal: str = ""  # empty from the Tutor, who may not read it; the Researcher fills it in
     topic: str
     initial: bool = False
     gap_id: str | None = None
@@ -135,12 +144,15 @@ class SupplementRequest(BaseModel):
 
 
 class SupplementResult(BaseModel):
-    """Wynik uzupełnienia — success iff at least one material was accepted."""
+    """Wynik uzupełnienia — success iff at least one material was accepted, or an
+    initial order found the goal already covered by BWB."""
 
     success: bool
     new_fragment_ids: list[str] = Field(default_factory=list)
     attempts: int = 0  # final value of licznikPrób
     verdicts: list[Verdict] = Field(default_factory=list)
+    already_covered: bool = False  # success without a new fragment
+    error: str | None = None  # type of the last technical failure in the cycle, if there was one
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +166,21 @@ class GapState(StrEnum):
     UNCOVERED = "niepokryta"
 
 
+class StepDecision(StrEnum):
+    REPEAT = "powtórzenie"
+    DEEPEN = "pogłębienie"
+    MASTERED = "opanowana"
+
+
+class TaughtStep(BaseModel):
+    """A finished KROK, kept so that the next ones do not repeat it."""
+
+    content: str
+    question: str
+    answer: str
+    decision: StepDecision
+
+
 class Gap(BaseModel):
     """Luka w wiedzy. Never removed from the list; only its state changes."""
 
@@ -165,6 +192,8 @@ class Gap(BaseModel):
     steps_taken: int = 0
     depth: int = 0  # increased by the "deepen" decision
     announced: bool = False  # KomunikatLuki already sent for an uncovered gap
+    evidence: str = ""  # what the interview showed; the Tutor may not read the answers (Report B, 10.2)
+    taught: list[TaughtStep] = Field(default_factory=list)
 
 
 class InterviewItem(BaseModel):
@@ -182,9 +211,4 @@ class LearningStep(BaseModel):
     content: str
     control_question: str
     sources: list[str]  # fragment ids; non-empty (grounding)
-
-
-class StepDecision(StrEnum):
-    REPEAT = "powtórzenie"
-    DEEPEN = "pogłębienie"
-    MASTERED = "opanowana"
+    expected_answer: str = ""  # only for the Tutor, never sent to the student

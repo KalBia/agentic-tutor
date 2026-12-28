@@ -168,6 +168,11 @@ class Actor:
         """True once :meth:`request_stop` was called."""
         return self._stopping
 
+    @property
+    def idle(self) -> bool:
+        """True when no message is being processed and none is waiting."""
+        return self._handler is None and not self._held and self.mailbox.size == 0
+
     async def run(self) -> None:
         """Receive and dispatch messages until stopped; the supervisor's entry point.
 

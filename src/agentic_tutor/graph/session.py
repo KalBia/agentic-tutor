@@ -43,14 +43,13 @@ from agentic_tutor.acl import (
     new_conversation_id,
 )
 from agentic_tutor.agents.common import request_supplement
-from agentic_tutor.agents.supervisor import SessionState
+from agentic_tutor.agents.supervisor import SessionState, parse_mode
+from agentic_tutor.agents.tutor import NO_ANSWER_REASON, TeachingPlan
 from agentic_tutor.graph.state import SessionGraphState, StudentPrompt, StudentReply
 from agentic_tutor.ontology import (
     Fragment,
-    GapState,
     InterviewItem,
     Mode,
-    StepDecision,
     SupplementRequest,
     Termination,
 )
@@ -160,27 +159,6 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
             goto="supervisor_close", update=out.update(pending_termination=Termination.NEUTRAL)
         )
 
-    def gap_message(gap_topic: str, reply_to: ACLMessage | None, reason: str, mut: bool = False) -> ACLMessage:
-        """KomunikatLuki from the Tutor (NAUCZYCIEL / MENTOR); the session goes on."""
-        content = {"topic": gap_topic, "reason": reason}
-        if reply_to is not None:  # MUT: failure in reply to the question
-            msg = reply_to.reply(
-                Performative.FAILURE if mut else Performative.INFORM,
-                content,
-                gaia_protocol=GaiaProtocol.KOMUNIKAT_LUKI,
-            )
-            msg.sender = tut.name
-            return msg
-        return ACLMessage(
-            performative=Performative.INFORM,
-            sender=tut.name,
-            receiver=student,
-            protocol=InteractionProtocol.SINGLE,
-            gaia_protocol=GaiaProtocol.KOMUNIKAT_LUKI,
-            conversation_id=new_conversation_id(agents.session_id, "luka"),
-            content=content,
-        )
-
     def supplement(
         state: SessionGraphState, requester: str, topic: str, out: Out, *, gap_id=None, question=None
     ) -> list[Fragment]:
@@ -240,8 +218,7 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
         if reply.kind == "end":
             return end_by_student(state, out)
 
-        choice = reply.text.strip().upper()
-        mode = {"TUT": Mode.TUT, "1": Mode.TUT, "MUT": Mode.MUT, "2": Mode.MUT}.get(choice)
+        mode = parse_mode(reply.text)
         if mode is None:
             return Command(goto="supervisor_choose_mode", update=out.update())
         session.set_mode(mode)
@@ -305,7 +282,8 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
     # ------------------------------------------------------------- Diagnostyk
 
     def diagnostician_prepare(state: SessionGraphState) -> dict:
-        questions = diag.prepare_interview(agents.subject, state["goal"])
+        goal = state["goal"]
+        questions = diag.prepare_interview(goal, diag.interview_context(agents.subject, goal))
         return {"interview": [InterviewItem(question=q) for q in questions], "interview_index": 0}
 
     def diagnostician_interview(state: SessionGraphState) -> Command:
@@ -342,21 +320,10 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
             if not covering:
                 # Report uncovered gaps to the Researcher before teaching starts.
                 covering = supplement(state, diag.name, gap.topic, out, gap_id=gap.id)
-            if covering:
-                gap.fragment_ids = [f.id for f in covering]  # handed to the Tutor with the list
-            else:
-                gap.state = GapState.UNCOVERED  # AktualizacjaListyLuk
+            diag.update_gap(gap, [f.id for f in covering] or None)
 
         session: SessionState = state["session"].model_copy(deep=True)
-        handover = ACLMessage(
-            performative=Performative.INFORM,
-            sender=diag.name,
-            receiver=tut.name,
-            protocol=InteractionProtocol.SINGLE,
-            gaia_protocol=GaiaProtocol.PRZEKAZANIE_LISTY_LUK,
-            conversation_id=new_conversation_id(agents.session_id, "luki"),
-            content={"gaps": [g.model_dump(mode="json") for g in gaps]},
-        )
+        handover = diag.gap_list_message(tut.name, gaps)
         session.active_agents[tut.name] = None  # Tutor (TUT) is activated by the Diagnostician
         # The Diagnostician closes ZlecenieDiagnozy with a final inform (FIPA-Request).
         done = ACLMessage(
@@ -376,93 +343,43 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
     def teacher_next(state: SessionGraphState) -> Command:
         out = Out(state)
         gaps = [g.model_copy(deep=True) for g in state.get("gaps", [])]
+        plan = TeachingPlan(gaps, max_steps=settings.max_steps_per_gap)
+        for gap in plan.to_announce():  # LUKA
+            out.to_student(tut.gap_message(student, gap.topic, plan.reason(gap)))
 
-        for gap in gaps:  # LUKA for gaps the Diagnostician could not cover
-            if gap.state is GapState.UNCOVERED and not gap.announced:
-                out.to_student(gap_message(gap.topic, None, "Brak zweryfikowanych materiałów w bazie wiedzy."))
-                gap.announced = True
-
-        open_gaps = [g for g in gaps if g.state is GapState.OPEN]
-        if not open_gaps:  # ZgłoszenieOpanowaniaZakresu → success
-            out.log(
-                ACLMessage(
-                    performative=Performative.INFORM,
-                    sender=tut.name,
-                    receiver=sup.name,
-                    protocol=InteractionProtocol.SINGLE,
-                    gaia_protocol=GaiaProtocol.ZGLOSZENIE_OPANOWANIA_ZAKRESU,
-                    conversation_id=new_conversation_id(agents.session_id, "zakres"),
-                    content={"gaps": {g.topic: g.state.value for g in gaps}},
-                )
-            )
+        gap = plan.next_gap()
+        if gap is None:  # ZgłoszenieOpanowaniaZakresu → success
+            out.log(tut.scope_message(sup.name, {"gaps": plan.states()}))
             return Command(goto="supervisor_close",
                            update=out.update(gaps=gaps, pending_termination=Termination.SUCCESS))
 
-        gap = open_gaps[0]
-        if gap.steps_taken >= settings.max_steps_per_gap:
-            gap.state, gap.announced = GapState.UNCOVERED, True
-            out.to_student(gap_message(gap.topic, None, "Nie udało się potwierdzić opanowania w limicie kroków."))
-            return Command(goto="teacher_next", update=out.update(gaps=gaps))
-
-        # PrzygotowanieKroku: (re)check coverage among accepted fragments — the ones the
-        # Diagnostician found for this gap (unless withdrawn since) plus a fresh search.
-        fragments = tut.known_fragments(gap.fragment_ids)
-        for f in tut.coverage(agents.subject, f"{gap.topic} {gap.description}"):
-            if f.id not in {k.id for k in fragments}:
-                fragments.append(f)
-        fragments = fragments[:4]
+        fragments = tut.fragments_for_gap(agents.subject, gap)  # PrzygotowanieKroku
         if not fragments:  # UZUPEŁNIENIE
             fragments = supplement(state, tut.name, gap.topic, out, gap_id=gap.id)
             gap.fragment_ids = [f.id for f in fragments]
-            if not fragments:  # LUKA
-                gap.state, gap.announced = GapState.UNCOVERED, True
-                out.to_student(gap_message(gap.topic, None, "Uzupełnienie bazy wiedzy nie powiodło się."))
+            if not fragments:
+                plan.give_up(gap)
                 return Command(goto="teacher_next", update=out.update(gaps=gaps))
 
-        step = tut.prepare_step(gap, fragments)
+        step = tut.prepare_step(gap, fragments, gaps)
         return Command(goto="teacher_check", update=out.update(gaps=gaps, current_step=step))
 
     def teacher_check(state: SessionGraphState) -> Command:
         out = Out(state)
         step = state["current_step"]
         assert step is not None
-        conv = new_conversation_id(agents.session_id, "krok")
-        sources = [f.citation() for f in (agents.kb.get(s) for s in step.sources) if f]
-        out.to_student(
-            ACLMessage(
-                performative=Performative.INFORM,
-                sender=tut.name,
-                receiver=student,
-                protocol=InteractionProtocol.SINGLE,
-                gaia_protocol=GaiaProtocol.KROK_NAUKI,
-                conversation_id=conv,
-                content={"step": step.content, "sources": sources},
-            )
-        )
-        query = ACLMessage(
-            performative=Performative.QUERY_REF,
-            sender=tut.name,
-            receiver=student,
-            protocol=InteractionProtocol.FIPA_QUERY,
-            gaia_protocol=GaiaProtocol.KONTROLA_ZROZUMIENIA,
-            conversation_id=conv,
-            content={"question": step.control_question},
-        )
+        shown = tut.step_message(student, step)
+        out.to_student(shown)
+        query = tut.control_query(student, step, shown.conversation_id)
         reply, _ = ask_student(out, "answer", query)
         if reply.kind == "end":
             return end_by_student(state, out)
 
         decision, feedback = tut.decide(step, reply.text)  # DecyzjaOKolejnymKroku
         gaps = [g.model_copy(deep=True) for g in state["gaps"]]
-        gap = next(g for g in gaps if g.id == step.gap_id)
-        gap.steps_taken += 1
-        if decision is StepDecision.MASTERED:  # AktualizacjaListyLuk
-            gap.state, gap.fragment_ids = GapState.MASTERED, step.sources
-        elif decision is StepDecision.DEEPEN:
-            gap.depth += 1
-        # Feedback is shown with the next prompt (not a separate Gaia protocol).
-        feedback_msg = query.reply(Performative.INFORM, {"decision": decision.value, "feedback": feedback})
-        out.outbox.append(feedback_msg)
+        plan = TeachingPlan(gaps, max_steps=settings.max_steps_per_gap)
+        plan.on_decision(next(g for g in gaps if g.id == step.gap_id), step, reply.text, decision)
+        out.to_student(tut.feedback_message(query, decision, feedback))  # shown with the next prompt
         return Command(goto="teacher_next", update=out.update(gaps=gaps, current_step=None))
 
     # ------------------------------------------------------------- Tutor (MENTOR)
@@ -476,21 +393,17 @@ def build_session_graph(agents: SessionAgents, checkpointer: BaseCheckpointSaver
         assert question_msg is not None
         question = reply.text.strip()
 
-        fragments = tut.coverage(agents.subject, question)  # PrzygotowanieOdpowiedzi
-        answer = tut.answer(question, fragments)
+        # PrzygotowanieOdpowiedzi
+        answer = tut.answer(question, tut.fragments_for(agents.subject, question, []))
         if answer is None:  # ŻądanieUzupełnienia . WynikUzupełnienia
             new = supplement(state, tut.name, question, out, question=question)
             if new:
-                answer = tut.answer(question, new + tut.coverage(agents.subject, question))
+                known = [f.id for f in new]
+                answer = tut.answer(question, tut.fragments_for(agents.subject, question, known))
         if answer is None:
-            out.to_student(gap_message(question, question_msg, "Baza wiedzy nie pokrywa tego pytania.", mut=True))
+            out.to_student(tut.gap_message(student, question, NO_ANSWER_REASON, question=question_msg))
         else:
-            text, source_ids = answer
-            sources = [f.citation() for f in (agents.kb.get(s) for s in source_ids) if f]
-            msg = question_msg.reply(Performative.INFORM, {"answer": text, "sources": sources},
-                                     gaia_protocol=GaiaProtocol.ODPOWIEDZ)
-            msg.sender = tut.name
-            out.to_student(msg)
+            out.to_student(tut.answer_message(question_msg, *answer))
         return Command(goto="mentor", update=out.update())
 
     # ------------------------------------------------------------------ graph

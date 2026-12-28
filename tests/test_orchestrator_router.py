@@ -225,3 +225,14 @@ async def test_dead_letter_entry_can_be_exported():
     assert exported["reason"] == "unknown-receiver"
     assert exported["message"]["receiver"] == "Ghost"
     assert exported["message"]["content"] == {"x": 1}
+
+
+async def test_forgotten_agents_leave_no_messages_and_numbers_go_on():
+    router = MessageRouter()
+    router.register("Tutor-s2", Mailbox())
+    for receiver in ("Tutor-s1", "Tutor-s2", "Tutor-s1"):
+        router.send(msg(receiver))
+    router.forget({"Tutor-s1"})
+    router.send(msg("Tutor-s2"))
+    assert [(r.seq, r.message.receiver) for r in router.message_log] == [(2, "Tutor-s2"), (4, "Tutor-s2")]
+    assert router.dead_letters == []

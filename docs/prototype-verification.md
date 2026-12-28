@@ -5,8 +5,11 @@
 * Command: `uv run python -m prototype` from the repository root (also `--quiet`).
 * When: 16 December 2026, on branch `docs/week1-verification`, after the fix of D2
   (the Reviewer's `agree`, see below). The log was first checked before that fix, when it
-  had 29 messages; the table below is the new log.
-* Result line: `RESULT: SUCCESS`, exit code 0; 31 logged messages, 13 of the 19 exchanges.
+  had 29 messages; the table below is the current log.
+* Updated on 21 December 2026, when the Tutor's feedback became a message (#27) and the
+  prototype moved to the final actors of all agents: the other rows were compared with the new
+  log and did not change.
+* Result line: `RESULT: SUCCESS`, exit code 0; 32 logged messages, 13 of the 19 exchanges.
 * Checked against: Report B (`docs/AASD_ZIN2.pdf`), chapter 5 "Model interakcji" (table of the
   19 exchanges), chapter 11.1 (mapping to FIPA-ACL acts and protocols), chapter 11.2
   (envelope fields and the example message), Appendix A (Table 2 and Table 3).
@@ -50,18 +53,20 @@ report row says. *Deviates* is explained in the last column.
 | 24 | 10 | Tutor → AgentStudenta | KrokNauki, `inform` (`single-act`) | ch. 5 and 11.1 KrokNauki ("pojedynczy akt") | conforms (note N3) — step with two BWB sources |
 | 25 | 11 | Tutor → AgentStudenta | KontrolaZrozumienia (pytanie), `query-ref` (fipa-query) | ch. 5 and 11.1 KontrolaZrozumienia | conforms (note N4: same conversation-id as #24) |
 | 26 | 11 | AgentStudenta → Tutor | KontrolaZrozumienia (odpowiedź), `inform` (fipa-query) | same row: query-ref (pytanie) / inform (odp.) | conforms — paired with #25 |
-| 27 | 12 | Tutor → Nadzorca | ZgłoszenieOpanowaniaZakresu, `inform` (`single-act`) | ch. 5 and 11.1 ZgłoszenieOpanowaniaZakresu ("pojedynczy akt") | conforms (note N3) |
-| 28 | 13 | Nadzorca → AgentStudenta | ZamknięcieSesji, `inform` (fipa-request) | 11.1 ZamknięcieSesji: "do studenta: inform przy sukcesie …; domyka StartSesji" | conforms — in the conversation of #1, in-reply-to = reply-with of #1 |
-| 29 | 13 | Nadzorca → Researcher | ZamknięcieSesji, `cancel` (fipa-request) | 11.1 ZamknięcieSesji: "cancel dla rozmów rozpoczętych przez Nadzorcę (ZlecenieUzupełnieniaBazy, …)" | conforms (notes N1, N2) |
-| 30 | 13 | Nadzorca → Diagnostyk | ZamknięcieSesji, `cancel` (fipa-request) | same row (ZlecenieDiagnozy) | conforms (notes N1, N2) |
-| 31 | 13 | Nadzorca → Tutor | ZamknięcieSesji, `inform` (fipa-request) | same row: "inform dla pozostałych (np. Tutor w trybie TUT)" | conforms (note N1) |
+| 27 | 11 | Tutor → AgentStudenta | KontrolaZrozumienia (informacja zwrotna), `inform` (fipa-query) | none | **addition (A1):** the report has no such message |
+| 28 | 12 | Tutor → Nadzorca | ZgłoszenieOpanowaniaZakresu, `inform` (`single-act`) | ch. 5 and 11.1 ZgłoszenieOpanowaniaZakresu ("pojedynczy akt") | conforms (note N3) |
+| 29 | 13 | Nadzorca → AgentStudenta | ZamknięcieSesji, `inform` (fipa-request) | 11.1 ZamknięcieSesji: "do studenta: inform przy sukcesie …; domyka StartSesji" | conforms — in the conversation of #1, in-reply-to = reply-with of #1 |
+| 30 | 13 | Nadzorca → Researcher | ZamknięcieSesji, `cancel` (fipa-request) | 11.1 ZamknięcieSesji: "cancel dla rozmów rozpoczętych przez Nadzorcę (ZlecenieUzupełnieniaBazy, …)" | conforms (notes N1, N2) |
+| 31 | 13 | Nadzorca → Diagnostyk | ZamknięcieSesji, `cancel` (fipa-request) | same row (ZlecenieDiagnozy) | conforms (notes N1, N2) |
+| 32 | 13 | Nadzorca → Tutor | ZamknięcieSesji, `inform` (fipa-request) | same row: "inform dla pozostałych (np. Tutor w trybie TUT)" | conforms (note N1) |
 
-**Outcome: 30 of the 31 messages conform; one deviates (#5, D1), and #6 inherits it.** The
+**Outcome: 30 of the 32 messages conform; one deviates (#5, D1), and #6 inherits it; one is an
+addition (#27, A1).** The
 second deviation found in the first check (D2, the missing `agree` before the Werdykt) is fixed.
 The report's ZamknięcieSesji row names the student first and then BADACZ, DIAGNOSTYK and the
 Tutor in that order (ch. 5 and Table 3, flows 30–33); the log has the same order.
 
-Envelope (checked once for all 31 messages): every message carries `performative`,
+Envelope (checked once for all 32 messages): every message carries `performative`,
 `protocol`, `conversation-id`, `reply-with`, `language json` and `ontology bwb-nauka-v1`, in
 the string form of the example message of 11.2. Every reply (15 messages) has the
 conversation-id of the message it answers and an `in-reply-to` equal to that message's
@@ -77,9 +82,9 @@ Each item says what the report states, what the log shows, and whether it is a b
 Confirmed. Report: 11.2 defines `conversation-id` as the unique identifier of a conversation,
 and ch. 5 lists ProśbaOMateriały / PrzekazanieCeluiMateriałów as its own exchange (Researcher →
 AgentStudenta, FIPA-Query), separate from the order (Nadzorca → Researcher, FIPA-Request).
-Log: #5 and #6 carry `s1-zlecenie-…`, the conversation of #3, #4, #13 and #29. Code:
-`ResearcherActor.on_zlecenie_uzupelnienia_bazy` passes `order.conversation_id` on purpose
-("in the order's conversation"), so it is a design choice, not an accident. It costs nothing
+Log: #5 and #6 carry `s1-zlecenie-…`, the conversation of #3, #4, #13 and #30. Code:
+`ResearcherActor` (since Week 2 in `agents/researcher_actor.py`) passes `order.conversation_id` on
+purpose, so it is a design choice, not an accident. It costs nothing
 for the student, who only sees messages #5 and #6 of that conversation and so can still tell
 the thread apart from `s1-wywiad-N`, `s1-tryb-…` and `s1-krok-…`. It does mean one
 conversation-id covers two protocols (fipa-request and fipa-query) and three agents, which
@@ -98,16 +103,16 @@ unchanged.
 ### Points checked that conform, with a remark
 
 **ZamknięcieSesji acts per receiver.** Confirmed as prescribed by 11.1: `inform` to the
-student at *sukces* (#28; the row prescribes `failure` only at *porażka*), `cancel` to the
-Researcher (#29) and the Diagnostyk (#30) because the Nadzorca opened their conversations
-(ZlecenieUzupełnieniaBazy, ZlecenieDiagnozy), and `inform` to the Tutor (#31), which was
+student at *sukces* (#29; the row prescribes `failure` only at *porażka*), `cancel` to the
+Researcher (#30) and the Diagnostyk (#31) because the Nadzorca opened their conversations
+(ZlecenieUzupełnieniaBazy, ZlecenieDiagnozy), and `inform` to the Tutor (#32), which was
 activated by PrzekazanieListyLuk and never ordered.
 
-* **N1.** The Tutor's `inform` (#31) carries protocol `fipa-request` in a conversation
+* **N1.** The Tutor's `inform` (#32) carries protocol `fipa-request` in a conversation
   (`s1-zamkniecie-…`) in which no request was ever sent. This is what the protocol column of
   11.1 says for the whole row, so the log follows the report; a real FIPA peer would find it
   odd. The report gives no protocol value for this case.
-* **N2.** The two `cancel` messages (#29, #30) carry no `in-reply-to`. The report says
+* **N2.** The two `cancel` messages (#30, #31) carry no `in-reply-to`. The report says
   nothing about it, so this is neither a conformity nor a deviation. Also per the report,
   both conversations were already closed on the happy path (#13 by WynikUzupełnienia, #23 by
   the final inform; 11.1: "Każda rozmowa FIPA-Request ma jawne zakończenie"), so the
@@ -115,7 +120,7 @@ activated by PrzekazanieListyLuk and never ordered.
   (11.1 and Table 2 list ZamknięcieSesji on Nadzorca → Researcher and Nadzorca → Diagnostyk),
   and the log follows it; the tension is inside the report.
 * **N3. `protocol = single-act`.** The log uses this value for the three one-way informs
-  (#22, #24, #27). Report: the protocol column of 11.1 says "pojedynczy akt" for them, and
+  (#22, #24, #28). Report: the protocol column of 11.1 says "pojedynczy akt" for them, and
   11.2 names only `fipa-request` and `fipa-query` as protocol identifiers. `single-act` is
   the code's own identifier (`InteractionProtocol.SINGLE`), needed because the envelope
   requires the field. The report leaves the value open.
@@ -130,21 +135,16 @@ activated by PrzekazanieListyLuk and never ordered.
   gets the goal in #6. The report is inconsistent here.
 * **N6.** The content of ZlecenieDiagnozy (#16) is the subject only; ch. 5 lists "wybrany
   tryb TUT" as its input. The chosen mode is what triggers the order in the Nadzorca, it is
-  not carried by the message. The content `activated: [Tutor]` of #23 is an addition of the
-  code so that the Nadzorca knows who must receive ZamknięcieSesji; the report does not
-  have it.
+  not carried by the message.
 
-### The Tutor's feedback after a control answer is not a message
+### A1 — the Tutor's feedback after a control answer is a message of its own (#27)
 
-Confirmed, and it conforms to the report's message set. Ch. 5 lists for KontrolaZrozumienia
-only `query-ref` (pytanie) / `inform` (odpowiedź), says the decision to repeat, deepen or
-mark the gap as mastered "to aktywność NAUCZYCIELA", and Table 2 gives Tutor → AgentStudenta
-only KomunikatLuki, KontrolaZrozumienia (pytanie), KrokNauki and Odpowiedź. In the prototype
-the Tutor's decision and feedback text are kept in `TutorActor.decisions` and never sent.
-This differs from the LangGraph session, where decision 2 of `docs/design.md` sends the
-feedback as an `inform` in the KontrolaZrozumienia conversation. The two runtimes should
-agree before the actors replace the graph; on the happy path the student of the prototype
-is told nothing about the control answer except the closing message.
+Ch. 5 lists for KontrolaZrozumienia only `query-ref` (pytanie) / `inform` (odpowiedź) and says the
+decision to repeat, deepen or mark the gap as mastered "to aktywność NAUCZYCIELA". Without a
+message the student would learn nothing about the answer, so the Tutor sends the decision and a
+short comment as an `inform` in the same conversation, without `in-reply-to`, because it answers
+nothing. The LangGraph session does the same. To confirm with the team; also listed as decision 2
+in `docs/design.md`.
 
 ### Outside the FIPA envelope
 

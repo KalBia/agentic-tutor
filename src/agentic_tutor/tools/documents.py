@@ -8,12 +8,13 @@ document into :class:`~agentic_tutor.ontology.Material` chunks.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from agentic_tutor.ontology import Material, SourceType, new_id
+from agentic_tutor.ontology import Material, SourceType
 from agentic_tutor.tools.chunking import DEFAULT_OVERLAP, MAX_CHUNK_CHARS, chunk_text
 from agentic_tutor.tools.parsers import SUPPORTED_SUFFIXES, MaterialError, is_url, parse_document
 
@@ -24,6 +25,7 @@ __all__ = [
     "MaterialError",
     "expand_paths",
     "load_course_materials",
+    "load_named_material",
 ]
 
 
@@ -66,6 +68,13 @@ def load_course_materials(
     return materials
 
 
+def load_named_material(path: Path, name: str) -> list[Material]:
+    """Course materials from the file ``path``, cited as ``name``: an upload is saved under a
+    generated name, but the student should see their own."""
+    settings = {"max_chars": MAX_CHUNK_CHARS, "overlap": DEFAULT_OVERLAP}
+    return _materials(parse_document(path), name, name, **settings)
+
+
 def _document_name(source: Path | str) -> str:
     if not is_url(source):
         return Path(source).name
@@ -78,6 +87,13 @@ def _source_base(source: Path | str) -> str:
     return source if is_url(source) else Path(source).name
 
 
+def _material_id(source: str, content: str) -> str:
+    """Stable id, so that a file rejected in one session is recognised in the next ones."""
+    # Undecodable bytes of a file name are surrogates in ``source``.
+    data = f"{source}\n{content}".encode("utf-8", "surrogatepass")
+    return "kurs-" + hashlib.sha256(data).hexdigest()[:16]
+
+
 def _materials(
     text: str,
     name: str,
@@ -87,12 +103,13 @@ def _materials(
 ) -> list[Material]:
     materials: list[Material] = []
     for i, chunk in enumerate(chunk_text(text, max_chars=max_chars, overlap=overlap), start=1):
+        source = f"{base}#{i}"
         materials.append(
             Material(
-                id=new_id("kurs"),
+                id=_material_id(source, chunk),
                 title=f"{name} (część {i})",
                 content=chunk,
-                source=f"{base}#{i}",
+                source=source,
                 source_type=SourceType.COURSE,
             )
         )

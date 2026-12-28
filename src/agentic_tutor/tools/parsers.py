@@ -92,8 +92,17 @@ def parse_file(name: str, data: bytes, *, content_type: str | None = None) -> st
         html = _decode(data, _charset(content_type) or _sniff_charset(data), strict=False)
         return html_to_text(html)
     if kind == ".pdf":
-        return pdf_to_text(data)
+        return _without_surrogates(pdf_to_text(data))
     return pptx_to_text(data)
+
+
+def _without_surrogates(text: str) -> str:
+    """Join surrogate pairs and replace lone halves with U+FFFD.
+
+    A PDF with a broken font map can yield them. Such text cannot be encoded as UTF-8, so
+    neither the model nor the knowledge base would take it.
+    """
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
 def fetch_document(
@@ -129,7 +138,7 @@ def fetch_url(url: str, *, client: httpx.Client) -> tuple[bytes, str | None]:
                 if room <= 0:
                     break
                 body += chunk[:room]
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         detail = _error_detail(exc)
         raise MaterialError(f"{url}: nie udało się pobrać ({detail})") from exc
     return bytes(body), content_type

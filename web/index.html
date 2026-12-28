@@ -1,10 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="pl" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AASD Tutor</title>
+    <script>
+      // Before the first paint, so that a dark page does not flash white. Written by prefs.ts.
+      try {
+        const saved = JSON.parse(localStorage.getItem("aasd-tutor") ?? "{}").theme;
+        const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = saved ?? (dark ? "dark" : "light");
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

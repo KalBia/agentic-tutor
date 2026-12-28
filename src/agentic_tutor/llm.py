@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+import traceback
+from pathlib import Path
 from typing import Protocol, TypeVar
 
 from langchain_core.language_models import BaseChatModel
@@ -22,6 +24,19 @@ T = TypeVar("T", bound=BaseModel)
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 _JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def error_name(error: BaseException) -> str:
+    """Type of the original error, also when it happened in another agent; for message contents."""
+    return getattr(error, "cause", None) or type(error).__name__
+
+
+def describe(error: BaseException) -> str:
+    """Type and place of an error, for the log. Without the message: the one of an API
+    error may quote the address or a part of the key."""
+    frames = traceback.extract_tb(error.__traceback__)[-3:]
+    places = [f"{Path(frame.filename).name}:{frame.lineno} {frame.name}" for frame in frames]
+    return " < ".join([type(error).__name__, *reversed(places)])
 
 
 class LLM(Protocol):

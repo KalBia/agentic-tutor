@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 try:  # optional convenience
@@ -27,7 +27,7 @@ class Settings:
     # OpenAI-compatible endpoint (LM Studio by default, as in the demos).
     model_name: str = "qwen/qwen3-4b"
     base_url: str = "http://localhost:1234/v1"
-    api_key: str = "lm-studio"
+    api_key: str = field(default="lm-studio", repr=False)
     temperature: float = 0.0
     timeout: int = 120
 
@@ -48,8 +48,8 @@ class Settings:
     # External web search for the Researcher: provider ∈ {tavily, brave, none};
     # "none" (or a missing API key) keeps the deterministic static catalog.
     search_provider: str = "none"
-    tavily_api_key: str | None = None
-    brave_api_key: str | None = None
+    tavily_api_key: str | None = field(default=None, repr=False)
+    brave_api_key: str | None = field(default=None, repr=False)
     search_timeout: int = 20  # seconds, per HTTP request
 
     # Splitting of course documents and web pages into materials.
@@ -61,7 +61,7 @@ class Settings:
     # back to the OpenAI-compatible endpoint above when left unset.
     embeddings_model: str | None = None
     embeddings_base_url: str | None = None
-    embeddings_api_key: str | None = None
+    embeddings_api_key: str | None = field(default=None, repr=False)
     embeddings_batch_size: int = 32  # texts per request
     embeddings_timeout: int = 60  # seconds, per request
     embeddings_hashing_dim: int = 256  # vector size of the HashingEmbedder fallback
@@ -73,6 +73,8 @@ class Settings:
             raise ValueError(
                 f"SEARCH_PROVIDER={self.search_provider!r} is unknown — use one of {sorted(SEARCH_PROVIDERS)}"
             )
+        if not 1 <= self.max_attempts <= 3:
+            raise ValueError("MAX_ATTEMPTS must be 1, 2 or 3 (Report B: 0 ≤ licznikPrób ≤ 3)")
         if not 0 <= self.chunk_overlap < self.chunk_max_chars:
             raise ValueError("CHUNK_OVERLAP must satisfy 0 <= CHUNK_OVERLAP < CHUNK_MAX_CHARS")
         if self.embeddings_batch_size <= 0 or self.embeddings_hashing_dim <= 0:

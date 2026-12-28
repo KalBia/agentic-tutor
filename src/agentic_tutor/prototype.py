@@ -19,7 +19,7 @@ What it proves
                                                                      (once per question)
         9  PrzekazanieListyLuk          Diagnostyk -> Tutor          inform
        10  KrokNauki                    Tutor -> AgentStudenta       inform
-       11  KontrolaZrozumienia          Tutor -> AgentStudenta       query-ref / inform
+       11  KontrolaZrozumienia          Tutor -> AgentStudenta       query-ref / inform, inform
        12  ZgłoszenieOpanowaniaZakresu  Tutor -> Nadzorca            inform
        13  ZamknięcieSesji              Nadzorca -> everyone         inform / failure (student),
                                                                      cancel / inform (agents)
@@ -35,13 +35,14 @@ What is real and what is stubbed
 The actors (``<session>`` is the session id, ``<subject>`` the subject)::
 
     root supervisor
-    ├── AgentStudenta-<session>   StudentActor      scripted student (STUDENT)
-    ├── Nadzorca-<session>        SupervisorActor   LOKAJ, owns SessionState
-    └── "agents" supervisor
-        ├── Researcher-<session>  ResearcherActor   BADACZ
-        ├── Reviewer-<subject>    ReviewerActor     RECENZENT
-        ├── Diagnostyk-<session>  DiagnosticianActor
-        └── Tutor-<session>       TutorActor        NAUCZYCIEL
+    ├── "recenzent-<subject>" supervisor
+    │   └── Reviewer-<subject>       ReviewerActor       RECENZENT
+    └── "sesja-<session>" supervisor, stopped after ZamknięcieSesji
+        ├── AgentStudenta-<session>  StudentActor        scripted student (STUDENT)
+        ├── Nadzorca-<session>       SupervisorActor     LOKAJ, owns SessionState
+        ├── Researcher-<session>     ResearcherActor     BADACZ
+        ├── Diagnostyk-<session>     DiagnosticianActor  DIAGNOSTYK
+        └── Tutor-<session>          TutorActor          NAUCZYCIEL
 
 How to run it
     From the repository root::
@@ -74,44 +75,31 @@ from agentic_tutor.acl import (
     GaiaProtocol,
     InteractionProtocol,
     Performative,
-    agent_name,
     new_conversation_id,
 )
 from agentic_tutor.agents.diagnostician import (
     AnswerAnalysis,
-    DiagnosticianAgent,
     GapItem,
     GapList,
     InterviewPlan,
 )
-from agentic_tutor.agents.researcher import ResearcherAgent
 from agentic_tutor.agents.reviewer import (
     CourseAssessment,
     ReviewAssessment,
-    ReviewerAgent,
-    verdict_from_reply,
 )
-from agentic_tutor.agents.supervisor import SessionState, SupervisorAgent
-from agentic_tutor.agents.tutor import DecisionDraft, StepDraft, TutorAgent
+from agentic_tutor.agents.supervisor import SessionState
+from agentic_tutor.agents.tutor import DecisionDraft, StepDraft
 from agentic_tutor.config import Settings
 from agentic_tutor.ontology import (
-    Fragment,
-    Gap,
-    GapState,
-    InterviewItem,
-    LearningStep,
     Material,
-    Mode,
-    StepDecision,
-    SupplementRequest,
-    SupplementResult,
     Termination,
-    VerdictKind,
 )
 from agentic_tutor.orchestrator import DeadLetter, MessageRecord, MessageRouter
 from agentic_tutor.orchestrator.actor import Actor
 from agentic_tutor.orchestrator.supervision import ActorSystem
+from agentic_tutor.runtime import build_session_agents, spawn_session
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
+from agentic_tutor.storage.sessions import SessionStore
 from agentic_tutor.tools.documents import load_course_materials
 from agentic_tutor.tools.search import MaterialSearch, StaticCatalogSearch
 
@@ -174,6 +162,7 @@ class StubLLM:
                 related_to_goal=accept_materials, readable=True, topics=["residua"], difficulty=2
             ),
             "ReviewAssessment": lambda: ReviewAssessment(
+                explains=True,
                 verdict="zaakceptowany" if accept_materials else "odrzucony",
                 justification="Treść jest poprawna i zgodna z celem nauki."
                 if accept_materials
@@ -189,7 +178,7 @@ class StubLLM:
                 "w szereg Laurenta wokół z_0.",
                 control_question="Czym jest residuum funkcji w punkcie z_0?",
             ),
-            "DecisionDraft": lambda: DecisionDraft(decision=decision, feedback="Odpowiedź poprawna."),
+            "DecisionDraft": lambda: DecisionDraft(correct=True, decision=decision, feedback="Odpowiedź poprawna."),
         }
 
     def ask(self, system: str, user: str) -> str:
@@ -257,47 +246,8 @@ class StudentScript:
     control_answer: str = "To współczynnik a_{-1} rozwinięcia w szereg Laurenta wokół z_0."
 
 
-@dataclass(frozen=True)
-class Cast:
-    """The agents of one session and their instance names (agent model, section 8)."""
-
-    session_id: str
-    subject: str
-
-    @property
-    def student(self) -> str:
-        return agent_name(AgentType.STUDENT, self.session_id)
-
-    @property
-    def supervisor(self) -> str:
-        return agent_name(AgentType.SUPERVISOR, self.session_id)
-
-    @property
-    def researcher(self) -> str:
-        return agent_name(AgentType.RESEARCHER, self.session_id)
-
-    @property
-    def reviewer(self) -> str:
-        return agent_name(AgentType.REVIEWER, self.subject.replace(" ", "_"))
-
-    @property
-    def diagnostician(self) -> str:
-        return agent_name(AgentType.DIAGNOSTICIAN, self.session_id)
-
-    @property
-    def tutor(self) -> str:
-        return agent_name(AgentType.TUTOR, self.session_id)
-
-    @property
-    def names(self) -> list[str]:
-        return [
-            self.student,
-            self.supervisor,
-            self.researcher,
-            self.reviewer,
-            self.diagnostician,
-            self.tutor,
-        ]
+NO_PAUSES = (0.0, 0.0)
+"""The stub gives the same answer every time, so there is nothing to wait for between retries."""
 
 
 class BestCatalogHit:
@@ -312,40 +262,24 @@ class BestCatalogHit:
 
 
 # ---------------------------------------------------------------------------
-# The actors
+# The student's actor; the other actors are the ones of agentic_tutor.agents
 # ---------------------------------------------------------------------------
 
 
-class SessionActor(Actor):
-    """Base class of the prototype's actors: an ``ask`` that also checks the exchange.
-
-    ``Actor.ask`` pairs a reply by ``in_reply_to`` alone; here the caller also names
-    the Gaia exchange the reply must carry. The ask waits for that reply act only:
-    the ``agree`` that opens a FIPA-Request conversation keeps the exchange of the
-    request and is left to the ordinary handlers. A wrong final answer is reported
-    by the check below, not used.
-    """
-
-    async def ask_exchange(self, msg: ACLMessage, expected: GaiaProtocol) -> ACLMessage:
-        reply = await self.ask(msg, accept=lambda answer: answer.gaia_protocol is expected)
-        if reply.gaia_protocol is not expected:
-            raise RuntimeError(
-                f"{self.name}: expected {expected.value} in reply to {msg.summary()}, "
-                f"got {reply.summary()}"
-            )
-        return reply
-
-
-class StudentActor(SessionActor):
+class StudentActor(Actor):
     """AgentStudenta as a scripted driver: opens the session and answers what it is asked."""
 
-    def __init__(self, name: str, router: MessageRouter, cast: Cast, script: StudentScript) -> None:
+    def __init__(
+        self, name: str, router: MessageRouter, supervisor: str, session_id: str, script: StudentScript
+    ) -> None:
         super().__init__(name, router)
-        self.cast = cast
+        self.supervisor = supervisor
+        self.session_id = session_id
         self.script = script
         self.interview_answers = list(script.interview_answers)
         self.agreement: ACLMessage | None = None
         self.steps: list[dict[str, Any]] = []
+        self.feedback: list[dict[str, Any]] = []
         self.closing: ACLMessage | None = None
         self.gap_message: ACLMessage | None = None
 
@@ -353,14 +287,14 @@ class StudentActor(SessionActor):
         # StartSesji (request). The conversation stays open for the whole session and
         # is closed by ZamknięcieSesji (11.1).
         self.tell(
-            self.cast.supervisor,
+            self.supervisor,
             ACLMessage(
                 performative=Performative.REQUEST,
                 sender=self.name,
-                receiver=self.cast.supervisor,
+                receiver=self.supervisor,
                 protocol=InteractionProtocol.FIPA_REQUEST,
                 gaia_protocol=G.START_SESJI,
-                conversation_id=new_conversation_id(self.cast.session_id, "sesja"),
+                conversation_id=new_conversation_id(self.session_id, "sesja"),
                 content={"new_session": True},
             ),
         )
@@ -392,6 +326,9 @@ class StudentActor(SessionActor):
         self.steps.append(msg.content)
 
     async def on_kontrola_zrozumienia(self, msg: ACLMessage) -> None:
+        if msg.performative is Performative.INFORM:  # the Tutor's feedback, not a question
+            self.feedback.append(msg.content)
+            return
         self._answer(msg, {"answer": self.script.control_answer}, G.KONTROLA_ZROZUMIENIA)
 
     async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:
@@ -399,389 +336,6 @@ class StudentActor(SessionActor):
 
     async def on_komunikat_luki(self, msg: ACLMessage) -> None:
         self.gap_message = msg
-
-
-class SupervisorActor(SessionActor):
-    """Nadzorca (LOKAJ): a deterministic automaton that owns the session state.
-
-    One step per message, and no step waits for an order's result inside a handler:
-    a FIPA-Request conversation has two reply acts (``agree``, then the result) and
-    ``Actor.ask`` returns on the first one, so orders are sent with ``tell`` and their
-    result is taken in a handler (:meth:`on_wynik_uzupelnienia`,
-    :meth:`on_zlecenie_diagnozy`). Queries, which have one reply act, use
-    :meth:`ask_exchange`.
-    """
-
-    def __init__(
-        self,
-        name: str,
-        router: MessageRouter,
-        agent: SupervisorAgent,
-        cast: Cast,
-        finished: asyncio.Future[SessionState],
-    ) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-        self.finished = finished  # resolved with the final state when the session closes
-        self.state: SessionState | None = None
-        self.start: ACLMessage | None = None
-        self.awaiting: ACLMessage | None = None  # the order whose reply acts are outstanding
-
-    @property
-    def session(self) -> SessionState:
-        if self.state is None:
-            raise RuntimeError("Nadzorca: there is no session; StartSesji did not arrive")
-        return self.state
-
-    def _send(self, msg: ACLMessage) -> None:
-        self.tell(msg.receiver, msg)
-
-    def _reply_act(self, msg: ACLMessage, *acts: Performative, final: bool) -> None:
-        """Check that ``msg`` is one of ``acts`` answering the outstanding order."""
-        order = self.awaiting
-        if (
-            order is None
-            or msg.performative not in acts
-            or msg.conversation_id != order.conversation_id
-            or msg.in_reply_to != order.reply_with
-        ):
-            raise RuntimeError(f"Nadzorca: {msg.summary()} does not answer the outstanding order")
-        if final:
-            self.awaiting = None
-
-    async def on_start_sesji(self, msg: ACLMessage) -> None:
-        if self.state is not None:
-            raise RuntimeError("Nadzorca: StartSesji arrived for a session that already exists")
-        self.start = msg
-        self.state = SessionState(
-            session_id=self.agent.session_id,
-            subject=self.cast.subject,
-            is_new=bool(msg.content.get("new_session", True)),
-            start_conversation=msg.conversation_id,
-        )
-        self.state.active_agents[self.cast.researcher] = None  # always told about the end
-        self._send(msg.reply(Performative.AGREE))
-        if self.state.is_new:
-            self._order_supplement()
-        else:
-            await self._choose_mode()
-
-    def _order_supplement(self) -> None:
-        # ZlecenieUzupełnieniaBazy carries no goal (R2): the student gives it to the Researcher.
-        order = self.agent.order(
-            self.cast.researcher,
-            G.ZLECENIE_UZUPELNIENIA_BAZY,
-            {"subject": self.cast.subject, "new_session": True},
-            "zlecenie",
-        )
-        self.session.active_agents[self.cast.researcher] = order.conversation_id
-        self.awaiting = order
-        self._send(order)
-
-    async def on_zlecenie_uzupelnienia_bazy(self, msg: ACLMessage) -> None:
-        self._reply_act(msg, Performative.AGREE, final=False)  # the result is still to come
-
-    async def on_wynik_uzupelnienia(self, msg: ACLMessage) -> None:
-        self._reply_act(msg, Performative.INFORM, Performative.FAILURE, final=True)
-        if msg.performative is Performative.FAILURE:  # rule 12: failed initial supplement
-            self._send(self.agent.gap_message(self.cast.student, self.session, self.cast.subject))
-            await self._close(Termination.FAILURE)
-            return
-        await self._choose_mode()
-
-    async def _choose_mode(self) -> None:
-        query = self.agent.mode_query(self.cast.student, self.session)
-        choice = await self.ask_exchange(query, G.WYBOR_TRYBU)
-        mode = {"TUT": Mode.TUT, "MUT": Mode.MUT}.get(str(choice.content.get("mode", "")).upper())
-        if mode is None:
-            raise RuntimeError(f"Nadzorca: WybórTrybu: unknown mode {choice.content.get('mode')!r}")
-        if mode is Mode.MUT:
-            raise NotImplementedError("the prototype covers the TUT mode only")
-        self.session.set_mode(mode)
-        order = self.agent.order(
-            self.cast.diagnostician, G.ZLECENIE_DIAGNOZY, {"subject": self.cast.subject}, "diag"
-        )
-        self.session.active_agents[self.cast.diagnostician] = order.conversation_id
-        self.awaiting = order
-        self._send(order)
-
-    async def on_zlecenie_diagnozy(self, msg: ACLMessage) -> None:
-        if msg.performative is Performative.AGREE:
-            self._reply_act(msg, Performative.AGREE, final=False)
-        else:  # the Diagnostyk's final inform closes the order (11.1)
-            self._reply_act(msg, Performative.INFORM, final=True)
-            for agent in msg.content.get("activated", []):
-                self.session.active_agents[agent] = None  # told with inform, like the Tutor in TUT
-
-    async def on_zgloszenie_opanowania_zakresu(self, msg: ACLMessage) -> None:
-        await self._close(Termination.SUCCESS)
-
-    async def _close(self, termination: Termination) -> None:
-        """The single closing sequence: set the termination, tell the student and the agents."""
-        self.session.close(termination)  # raises if the session was already closed
-        closing = self.agent.close_messages(self.session, self.cast.student, start=self.start)
-        for message in closing:
-            self._send(message)
-        self.finished.set_result(self.session)
-
-
-class ResearcherActor(SessionActor):
-    """Researcher (BADACZ): the supplement cycle, with every Werdykt awaited from the mailbox."""
-
-    def __init__(self, name: str, router: MessageRouter, agent: ResearcherAgent, cast: Cast) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-        self.closing: ACLMessage | None = None
-
-    def _send(self, msg: ACLMessage) -> None:
-        self.tell(msg.receiver, msg)
-
-    async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # cancel of the order's conversation
-        self.closing = msg
-
-    async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
-        """The Reviewer's ``agree`` (11.1): the Werdykt is still to come, nothing to do."""
-
-    async def on_zlecenie_uzupelnienia_bazy(self, order: ACLMessage) -> None:
-        self._send(order.reply(Performative.AGREE))
-        # ProśbaOMateriały (query-ref) / PrzekazanieCeluiMateriałów (inform), in the order's conversation.
-        query = self.agent.materials_query(self.cast.student, order.conversation_id)
-        answer = await self.ask_exchange(query, G.PRZEKAZANIE_CELU_I_MATERIALOW)
-        goal = str(answer.content["goal"])
-        request = SupplementRequest(
-            subject=self.cast.subject,
-            goal=goal,
-            topic=goal,
-            initial=True,
-            course_materials=[Material.model_validate(m) for m in answer.content.get("materials", [])],
-        )
-        self.agent.kb.remember_goal(self.cast.subject, goal)
-        result = await self.run_cycle(request)
-        # WynikUzupełnienia closes the order (11.1): inform on success, failure otherwise.
-        self._send(
-            order.reply(
-                Performative.INFORM if result.success else Performative.FAILURE,
-                result.model_dump(mode="json"),
-                gaia_protocol=G.WYNIK_UZUPELNIENIA,
-            )
-        )
-
-    async def run_cycle(self, request: SupplementRequest) -> SupplementResult:
-        """CYKL: the loop of ``ResearcherAgent.run_cycle``, with the Werdykt arriving as a message.
-
-        PrzekazanieMateriałów (request) -> agree -> Werdykt (inform), then the shared
-        verdict handling (attempt counter, revision, next candidate).
-        """
-        conversation_id = new_conversation_id(self.cast.session_id, "weryf")
-        attempts = 0  # ProwadzenieLicznikaPrób
-        verdicts = []
-        accepted: list[str] = []
-        candidates = self.agent.find_candidates(request)  # PoszukiwanieMateriałów
-        while candidates and attempts < self.agent.max_attempts:
-            material = candidates.pop(0)
-            while True:
-                message = self.agent.material_message(
-                    material, request, conversation_id, self.cast.reviewer
-                )
-                verdict = verdict_from_reply(await self.ask_exchange(message, G.WERDYKT))
-                verdicts.append(verdict)
-                if verdict.kind is VerdictKind.ACCEPTED:
-                    accepted += verdict.fragment_ids
-                    break
-                material, attempts = self.agent.after_verdict(verdict, material, attempts)
-                if material is None:
-                    break  # rejected, or out of attempts: the next candidate
-        return SupplementResult(
-            success=bool(accepted),
-            new_fragment_ids=accepted,
-            attempts=attempts,
-            verdicts=verdicts,
-        )
-
-
-class ReviewerActor(SessionActor):
-    """Reviewer (RECENZENT): agrees, then verifies, writes to BWB and sends the verdict.
-
-    11.1 maps PrzekazanieMateriałów / Werdykt onto ``request / (agree | refuse), inform``:
-    the ``agree`` answers the request, the verdict is the ``inform`` that ends the
-    conversation. Both carry the request's ``reply_with`` as ``in-reply-to``.
-    """
-
-    def __init__(self, name: str, router: MessageRouter, agent: ReviewerAgent) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-
-    async def on_przekazanie_materialow(self, msg: ACLMessage) -> None:
-        self.tell(msg.sender, msg.reply(Performative.AGREE))  # the verification can start
-        self.tell(msg.sender, self.agent.handle_material(msg))  # Werdykt (inform)
-
-
-class DiagnosticianActor(SessionActor):
-    """Diagnostyk: the interview, the gap list with BWB coverage, the hand-over to the Tutor."""
-
-    def __init__(self, name: str, router: MessageRouter, agent: DiagnosticianAgent, cast: Cast) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-
-    async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # cancel of the order's conversation
-        self.closing = msg
-
-    async def on_zlecenie_diagnozy(self, order: ACLMessage) -> None:
-        self.tell(order.sender, order.reply(Performative.AGREE))
-        goal = self.agent.kb.goal(self.cast.subject) or self.cast.subject
-        questions = self.agent.prepare_interview(self.cast.subject, goal)  # PrzygotowanieWywiadu
-        interview: list[InterviewItem] = []
-        for number, question in enumerate(questions, start=1):
-            query = ACLMessage(
-                performative=Performative.QUERY_REF,
-                sender=self.name,
-                receiver=self.cast.student,
-                protocol=InteractionProtocol.FIPA_QUERY,
-                gaia_protocol=G.WYWIAD_DIAGNOSTYCZNY,
-                conversation_id=f"{self.cast.session_id}-wywiad-{number}",
-                content={"question": question, "number": number, "of": len(questions)},
-            )
-            answer = await self.ask_exchange(query, G.WYWIAD_DIAGNOSTYCZNY)
-            item = InterviewItem(question=question, answer=str(answer.content["answer"]))
-            item.analysis = self.agent.analyze_answer(goal, item)  # AnalizaOdpowiedzi
-            interview.append(item)
-
-        gaps = self.agent.determine_gaps(goal, interview)  # UstalenieListyLuk
-        for gap in gaps:  # POKRYCIE+: every gap is checked against BWB before the hand-over
-            covering = self.agent.check_coverage(self.cast.subject, gap)  # SprawdzeniePokryciaBWB
-            if covering:
-                gap.fragment_ids = [fragment.id for fragment in covering]
-            else:  # a ŻądanieUzupełnienia is not part of the happy path
-                gap.state = GapState.UNCOVERED
-
-        # PrzekazanieListyLuk (inform): one-way, it starts the NAUCZYCIEL role.
-        self.tell(
-            self.cast.tutor,
-            ACLMessage(
-                performative=Performative.INFORM,
-                sender=self.name,
-                receiver=self.cast.tutor,
-                protocol=InteractionProtocol.SINGLE,
-                gaia_protocol=G.PRZEKAZANIE_LISTY_LUK,
-                conversation_id=new_conversation_id(self.cast.session_id, "luki"),
-                content={"gaps": [gap.model_dump(mode="json") for gap in gaps]},
-            ),
-        )
-        # The final inform closes ZlecenieDiagnozy (FIPA-Request) and tells the Nadzorca
-        # which agent the diagnosis activated, so that it gets ZamknięcieSesji.
-        done = order.reply(
-            Performative.INFORM, {"done": True, "gaps": len(gaps), "activated": [self.cast.tutor]}
-        )
-        self.tell(order.sender, done)
-
-
-class TutorActor(SessionActor):
-    """Tutor, role NAUCZYCIEL: KROK* until every gap is mastered or marked uncovered."""
-
-    def __init__(
-        self, name: str, router: MessageRouter, agent: TutorAgent, cast: Cast, settings: Settings
-    ) -> None:
-        super().__init__(name, router)
-        self.agent = agent
-        self.cast = cast
-        self.settings = settings
-        self.decisions: list[tuple[StepDecision, str]] = []
-        self.closing: ACLMessage | None = None
-
-    async def on_zamkniecie_sesji(self, msg: ACLMessage) -> None:  # inform: the Tutor was not ordered
-        self.closing = msg
-
-    async def on_przekazanie_listy_luk(self, msg: ACLMessage) -> None:
-        gaps = [Gap.model_validate(g) for g in msg.content["gaps"]]
-        while True:  # KROK*
-            open_gaps = [gap for gap in gaps if gap.state is GapState.OPEN]
-            if not open_gaps:  # ZgłoszenieOpanowaniaZakresu: no gap is open any more
-                self._report_scope({gap.topic: gap.state.value for gap in gaps})
-                return
-            gap = open_gaps[0]
-            fragments = self._covering_fragments(gap)  # PrzygotowanieKroku: accepted fragments only
-            if not fragments:  # LUKA (UZUPEŁNIENIE needs a ŻądanieUzupełnienia: not in the happy path)
-                self._announce_gap(gap, "Brak zweryfikowanych materiałów w bazie wiedzy.")
-                continue
-            step = self.agent.prepare_step(gap, fragments)
-            await self._teach(gap, step, fragments)
-
-    async def _teach(self, gap: Gap, step: LearningStep, fragments: list[Fragment]) -> None:
-        """NAUCZANIE: KrokNauki . KontrolaZrozumienia . DecyzjaOKolejnymKroku."""
-        conversation = new_conversation_id(self.cast.session_id, "krok")
-        self.tell(  # KrokNauki (inform): the step with its sources from BWB
-            self.cast.student,
-            ACLMessage(
-                performative=Performative.INFORM,
-                sender=self.name,
-                receiver=self.cast.student,
-                protocol=InteractionProtocol.SINGLE,
-                gaia_protocol=G.KROK_NAUKI,
-                conversation_id=conversation,
-                content={"step": step.content, "sources": [fragment.citation() for fragment in fragments]},
-            ),
-        )
-        query = ACLMessage(
-            performative=Performative.QUERY_REF,
-            sender=self.name,
-            receiver=self.cast.student,
-            protocol=InteractionProtocol.FIPA_QUERY,
-            gaia_protocol=G.KONTROLA_ZROZUMIENIA,
-            conversation_id=conversation,
-            content={"question": step.control_question},
-        )
-        answer = await self.ask_exchange(query, G.KONTROLA_ZROZUMIENIA)
-        decision, feedback = self.agent.decide(step, str(answer.content["answer"]))
-        self.decisions.append((decision, feedback))
-        gap.steps_taken += 1
-        if decision is StepDecision.MASTERED:  # AktualizacjaListyLuk
-            gap.state, gap.fragment_ids = GapState.MASTERED, step.sources
-        elif decision is StepDecision.DEEPEN:
-            gap.depth += 1
-        elif gap.steps_taken >= self.settings.max_steps_per_gap:
-            self._announce_gap(gap, "Nie udało się potwierdzić opanowania w limicie kroków.")
-
-    def _covering_fragments(self, gap: Gap) -> list[Fragment]:
-        """The fragments the Diagnostyk recorded for the gap, plus a fresh coverage search."""
-        fragments = self.agent.known_fragments(gap.fragment_ids)
-        found = self.agent.coverage(self.cast.subject, f"{gap.topic} {gap.description}")
-        known = {fragment.id for fragment in fragments}
-        fragments += [fragment for fragment in found if fragment.id not in known]
-        return fragments[:4]
-
-    def _report_scope(self, states: dict[str, str]) -> None:
-        """ZgłoszenieOpanowaniaZakresu (inform) to the Nadzorca: it ends the session with success."""
-        self.tell(
-            self.cast.supervisor,
-            ACLMessage(
-                performative=Performative.INFORM,
-                sender=self.name,
-                receiver=self.cast.supervisor,
-                protocol=InteractionProtocol.SINGLE,
-                gaia_protocol=G.ZGLOSZENIE_OPANOWANIA_ZAKRESU,
-                conversation_id=new_conversation_id(self.cast.session_id, "zakres"),
-                content={"gaps": states},
-            ),
-        )
-
-    def _announce_gap(self, gap: Gap, reason: str) -> None:
-        """LUKA: KomunikatLuki to the student; the session goes on."""
-        gap.state = GapState.UNCOVERED
-        self.tell(
-            self.cast.student,
-            ACLMessage(
-                performative=Performative.INFORM,
-                sender=self.name,
-                receiver=self.cast.student,
-                protocol=InteractionProtocol.SINGLE,
-                gaia_protocol=G.KOMUNIKAT_LUKI,
-                conversation_id=new_conversation_id(self.cast.session_id, "luka"),
-                content={"topic": gap.topic, "reason": reason},
-            ),
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -868,6 +422,8 @@ CHOREOGRAPHY: list[Act] = [
     Act(7, G.ZLECENIE_DIAGNOZY, DIA, NAD, Performative.INFORM, REQUEST, reply=True),
     _single(10, G.KROK_NAUKI, TUT, STU),
     *_exchange(11, G.KONTROLA_ZROZUMIENIA, QUERY, TUT, STU, Performative.QUERY_REF, Performative.INFORM),
+    # The Tutor's feedback, an addition to the report (docs/design.md, decision 2).
+    Act(11, G.KONTROLA_ZROZUMIENIA, TUT, STU, Performative.INFORM, QUERY),
     _single(12, G.ZGLOSZENIE_OPANOWANIA_ZAKRESU, TUT, NAD),
     # 13. ZamknięcieSesji: to the student (it closes StartSesji), then to every active
     # agent: cancel for the conversations the Nadzorca opened, inform for the others.
@@ -1086,17 +642,6 @@ def _table(records: list[MessageRecord]) -> str:
     return "\n".join(lines)
 
 
-async def _drain(system: ActorSystem, names: list[str]) -> None:
-    """Let every actor process what is still in its mailbox (the closing messages)."""
-    for _ in range(1000):
-        sizes = [system.instance(name).mailbox.size for name in names if system.instance(name)]
-        if not any(sizes):
-            break
-        await asyncio.sleep(0)
-    for _ in range(5):  # handlers of the last messages run to completion
-        await asyncio.sleep(0)
-
-
 async def run(
     *,
     out: TextIO | None = None,
@@ -1116,8 +661,6 @@ async def run(
     """
     out = sys.stdout if out is None else out
     stub = stub if stub is not None else StubLLM()
-    cast = Cast(session_id, subject)
-    settings = Settings()
     script = StudentScript(
         materials=[m.model_dump(mode="json") for m in load_course_materials([LECTURE])]
     )
@@ -1126,40 +669,26 @@ async def run(
 
     with no_real_llm() as foreign:
         async with ActorSystem() as system:
-            finished: asyncio.Future[SessionState] = asyncio.get_running_loop().create_future()
-            supervisor = SupervisorAgent(session_id)
-            researcher = ResearcherAgent(session_id, stub, BestCatalogHit(StaticCatalogSearch()), kb)
-            reviewer = ReviewerAgent(subject, stub, kb)
-            diagnostician = DiagnosticianAgent(
-                session_id,
-                stub,
-                kb,
-                max_questions=settings.max_interview_questions,
-                max_gaps=settings.max_gaps,
-                coverage_min_score=settings.coverage_min_score,
-            )
-            tutor = TutorAgent(session_id, stub, kb, coverage_min_score=settings.coverage_min_score)
-
             if not quiet:
                 system.router.subscribe(lambda record: _print_message(out, record, exchange_of))
-            agents = system.add_supervisor("agents")
-            agents.spawn(cast.researcher, ResearcherActor, researcher, cast)
-            agents.spawn(cast.reviewer, ReviewerActor, reviewer)
-            agents.spawn(cast.diagnostician, DiagnosticianActor, diagnostician, cast)
-            agents.spawn(cast.tutor, TutorActor, tutor, cast, settings)
-            system.spawn(cast.supervisor, SupervisorActor, supervisor, cast, finished)
-            system.spawn(cast.student, StudentActor, cast, script)  # its startup opens the session
-
-            # The session ends with ZamknięcieSesji. The run also ends when the supervision
-            # tree gives up, or after ``timeout`` (a session that stalled).
-            gave_up = asyncio.ensure_future(system.wait())
-            await asyncio.wait({finished, gave_up}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-            state = finished.result() if finished.done() else None
-            await _drain(system, cast.names)
+            agents = build_session_agents(
+                session_id,
+                subject,
+                settings=Settings(),
+                kb=kb,
+                llm=stub,
+                search=BestCatalogHit(StaticCatalogSearch()),
+            )
+            session = spawn_session(system, agents, SessionStore(), pauses=NO_PAUSES)
+            # Its startup opens the session.
+            session.node.spawn(agents.student_name, StudentActor, agents.supervisor.name, session_id, script)
+            try:
+                state = await asyncio.wait_for(session.wait(), timeout)
+            except TimeoutError:  # a session that stalled
+                state = None
             records = system.message_log.records()
             dead_letters = list(system.dead_letters)
             fragments = kb.count(subject)
-        await asyncio.gather(gave_up, return_exceptions=True)  # done: the system has stopped
 
     result = PrototypeRun(
         criteria=[
