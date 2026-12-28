@@ -34,7 +34,7 @@ from agentic_tutor.ontology import (
     VerdictKind,
 )
 from agentic_tutor.storage.knowledge_base import KnowledgeBase, KnowledgeBaseWriter
-from agentic_tutor.tools.calculations import SYNTAX, Equality, find_refuted
+from agentic_tutor.tools.calculations import SYNTAX, Equality, find_refuted, in_ordinary_arithmetic
 
 COURSE_REJECTION_REASONS = ("brak związku z celem nauki", "nieczytelny")
 TEACHES_NOTHING = "Materiał niczego nie wyjaśnia: brak definicji, metody i przykładu z rozwiązaniem."
@@ -251,7 +251,8 @@ class ReviewerAgent:
             # Not "wymaga uzupełnienia": the Researcher would have to make the content up.
             kind = VerdictKind.REJECTED
             justification = TEACHES_NOTHING
-        if kind is VerdictKind.ACCEPTED and (wrong := self.find_refuted(a.equalities)):
+        equalities = in_ordinary_arithmetic(a.equalities, material.content)
+        if kind is VerdictKind.ACCEPTED and (wrong := self.find_refuted(equalities)):
             # The tool can only take an acceptance back; it never accepts a material itself.
             kind = VerdictKind.NEEDS_REVISION
             justification = "Błędny rachunek: " + "; ".join(str(equality) for equality in wrong)

@@ -277,6 +277,16 @@ async def test_model_failure_is_reported_and_the_actor_works_on(subject, kb):
     assert kb.get(saved.id).status is FragmentStatus.ACCEPTED
 
 
+async def test_result_modulo_n_is_not_a_wrong_calculation(subject):
+    answer = ReviewAssessment(
+        explains=True, verdict="zaakceptowany", justification="",
+        equalities=[{"quote": "3 + 4 = 2", "left": "3 + 4", "right": "2"}],
+    )
+    async with subject(find_refuted=lambda equalities: equalities, ReviewAssessment=lambda user: answer) as s:
+        s.verify(material("Dodawanie modulo 5. Przykład: 3 + 4 = 2."))
+        assert (await s.verdict())["kind"] == "zaakceptowany"
+
+
 async def test_unreadable_knowledge_base_is_reported_instead_of_leaving_the_sender_waiting(subject, kb, monkeypatch):
     def locked(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")

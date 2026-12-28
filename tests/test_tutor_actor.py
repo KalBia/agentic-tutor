@@ -248,6 +248,15 @@ async def test_step_with_a_wrong_calculation_is_written_once_more(lesson, kb, se
         assert expected in prompts(s, "DecisionDraft")[0].split("Expected answer:")[1]
 
 
+async def test_step_in_modular_arithmetic_is_not_rewritten(lesson, kb):
+    add(kb)
+    draft = task("2", "Liczymy modulo 5.")
+    async with lesson(["dobrze"], find_refuted=lambda equalities: equalities, StepDraft=lambda user: draft) as s:
+        s.teach(Gap(topic="residua"))
+        await s.scope()
+        assert len(prompts(s, "StepDraft")) == 1
+
+
 async def test_next_steps_know_the_interview_and_the_earlier_steps(lesson, kb):
     add(kb, "residua i bieguny")
     async with lesson(["moja odpowiedź", "dobrze"], DecisionDraft=decides("opanowana")) as s:

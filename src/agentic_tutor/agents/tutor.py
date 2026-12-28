@@ -53,7 +53,7 @@ from agentic_tutor.ontology import (
     TaughtStep,
 )
 from agentic_tutor.storage.knowledge_base import KnowledgeBase
-from agentic_tutor.tools.calculations import SYNTAX, Equality, find_refuted
+from agentic_tutor.tools.calculations import SYNTAX, Equality, find_refuted, in_ordinary_arithmetic
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +292,9 @@ class TutorAgent:
         return draft.model_copy(update={"example": [], "expected_answer": ""})
 
     def _wrong(self, draft: StepDraft) -> str:
-        wrong = "; ".join(str(equality) for equality in self.find_refuted(draft.equalities))
+        text = "\n".join([draft.content, *draft.example, draft.control_question, draft.solution])
+        equalities = in_ordinary_arithmetic(draft.equalities, text)
+        wrong = "; ".join(str(equality) for equality in self.find_refuted(equalities))
         if wrong:
             logger.warning("%s: wrong calculation in a step: %s", self.name, wrong)
         return wrong

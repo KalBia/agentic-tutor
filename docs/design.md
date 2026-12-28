@@ -153,7 +153,8 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    external material; one that is certainly false changes *zaakceptowany* into *wymaga
    uzupełnienia*. Everything ambiguous is left to the model: identities without a calculation
    (`(a+b)**2 = a**2+b**2`), notation (`e`, `i`, base of `log`, degrees), branches of roots and
-   rounding. An integral or a sum must also be refuted numerically, because some symbolic
+   rounding. In a text about modular, binary or Boolean arithmetic only derivatives, limits, residues
+   and integrals are checked. An integral or a sum must also be refuted numerically, because some symbolic
    results of SymPy are wrong. The text is never evaluated as Python code.
 13. **No answer in the interview means a gap.** When the student answered none of the questions
    (or none were asked) and the model finds no gaps, the goal itself becomes the gap;

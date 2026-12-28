@@ -7,7 +7,7 @@ import pytest
 
 from agentic_tutor.tools import calculations
 from agentic_tutor.tools.calculation_worker import is_refuted
-from agentic_tutor.tools.calculations import Equality, find_refuted
+from agentic_tutor.tools.calculations import Equality, find_refuted, in_ordinary_arithmetic
 
 
 @pytest.mark.parametrize(
@@ -102,6 +102,22 @@ def test_text_is_never_run_as_code(tmp_path, code):
     target = tmp_path / "created"
     assert not is_refuted(code.format(path=target), "1")
     assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["W arytmetyce modulo 5: 3 + 4 = 2.", "$3 + 4 \\equiv 2 \\pmod{5}$", "3 + 4 ≡ 2", "W ciele Z_5 mamy 3 + 4 = 2.",
+     "W systemie dwójkowym 1 + 1 = 10.", "$1_2 + 1_2 = 10_2$", "(1)₂ + (1)₂ = (10)₂", "Algebra Boole'a: 1 + 1 = 1"],
+)
+def test_other_arithmetic_is_not_checked_as_ordinary(text):
+    derivative = Equality(left="diff(x**2, x)", right="3*x")
+    assert in_ordinary_arithmetic([Equality(left="3 + 4", right="2"), derivative], text) == [derivative]
+
+
+@pytest.mark.parametrize("text", ["Moduł liczby zespolonej: 3 + 4 = 2", "$x_2 = 3 + 4 = 2$", "Model: 3 + 4 = 2"])
+def test_ordinary_arithmetic_is_still_checked(text):
+    wrong = Equality(left="3 + 4", right="2")
+    assert in_ordinary_arithmetic([wrong], text) == [wrong]
 
 
 TRUE, FALSE = Equality(left="2+2", right="4"), Equality(left="2+2", right="5")

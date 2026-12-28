@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -24,7 +26,9 @@ SYNTAX = """\
 + - * / **, explicit multiplication, pi, E,
 I (imaginary unit), oo, sqrt, exp, ln, log (base 10), sin, cos, ... (radians),
 diff(f, x), limit(f, x, a), residue(f, z, a), integrate(f, x, a, b) with bounds,
-summation(f, k, a, b)."""
+summation(f, k, a, b).
+Only ordinary arithmetic in base ten: leave out results modulo n, numbers in other bases and
+Boolean algebra."""
 
 _WORKER = Path(__file__).with_name("calculation_worker.py")
 
@@ -37,6 +41,26 @@ class Equality(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.left} = {self.right}"
+
+
+# "moduł liczby zespolonej" is an absolute value, so "moduł" alone is not on the list.
+_OTHER_ARITHMETIC = re.compile(
+    r"\bmod(?:ulo)?\b|[≡₂₈₆⊕]|\\[bp]mod\b|\\equiv\b|\\oplus\b|przystaj|kongruen|\bcongruen|modularn"
+    r"|\breszt\w* z dzielenia|binarn|dwójkow|ósemkow|szesnastkow|\bbinary\b|\bhexadecimal\b|\boctal\b"
+    r"|\bbool|[ℤ]_|\bZ_\{?\w|\d\)?_\{?\(?(?:2|8|16)\b|\b0[bx][0-9a-f]",
+    re.IGNORECASE,
+)
+_CALCULUS = re.compile(r"\b(?:diff|limit|residue|integrate)\s*\(")
+
+
+def in_ordinary_arithmetic(equalities: Sequence[Equality], text: str) -> list[Equality]:
+    """Without those that may be true only modulo n or in another base: 3 + 4 = 2, 1 + 1 = 10.
+
+    ``text`` is the whole text they come from, because "modulo 5" often stands at its beginning.
+    """
+    if not _OTHER_ARITHMETIC.search(text):
+        return list(equalities)
+    return [e for e in equalities if _CALCULUS.search(e.left + " " + e.right)]
 
 
 def find_refuted(equalities: list[Equality], *, timeout: float = TIMEOUT) -> list[Equality]:
