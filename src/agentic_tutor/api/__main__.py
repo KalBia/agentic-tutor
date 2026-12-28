@@ -1,6 +1,5 @@
 """``python -m agentic_tutor.api`` (or ``agentic-tutor-web``): serve the web interface."""
 
-from __future__ import annotations
 
 import argparse
 

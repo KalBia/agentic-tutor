@@ -6,7 +6,6 @@ their order or on the state of ``TEST_DATABASE_URL`` — which matters, because
 the schema forbids deleting anything.
 """
 
-from __future__ import annotations
 
 import os
 import subprocess

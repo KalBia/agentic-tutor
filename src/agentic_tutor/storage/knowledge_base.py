@@ -16,7 +16,6 @@ Storage is a single SQLite file. Retrieval is a naive keyword overlap — a
 placeholder for an embedding index (see docs/design.md).
 """
 
-from __future__ import annotations
 
 import json
 import re

@@ -3,7 +3,6 @@
 No network: URLs are served by an ``httpx.MockTransport``.
 """
 
-from __future__ import annotations
 
 import io
 import sys

@@ -4,7 +4,6 @@ ZlecenieDiagnozy is answered with ``agree``. The diagnosis ends with Przekazanie
 the Tutor and then the final ``inform`` to the Nadzorca, or with ``failure`` and no list.
 """
 
-from __future__ import annotations
 
 from agentic_tutor.acl import (
     ACLMessage,

@@ -6,7 +6,6 @@ files in ``agentic_tutor/data/catalog`` (in the spirit of ``OFFERS`` in the
 demos). Swap it for a real implementation of :class:`MaterialSearch`.
 """
 
-from __future__ import annotations
 
 import json
 from importlib import resources

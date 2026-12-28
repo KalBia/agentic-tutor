@@ -6,7 +6,6 @@ are packed while the chunk stays within ``max_chars``; a chunk may start with
 the trailing units of the previous one (``overlap``) so no idea is cut in half.
 """
 
-from __future__ import annotations
 
 import re
 from dataclasses import dataclass

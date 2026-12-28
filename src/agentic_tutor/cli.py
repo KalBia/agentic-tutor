@@ -10,7 +10,6 @@ During a session, at any prompt:
     /zglos <fragment_id> <opis>   ZgłoszenieNiespójności to the Reviewer
 """
 
-from __future__ import annotations
 
 import argparse
 import time

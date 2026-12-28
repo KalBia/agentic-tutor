@@ -1,6 +1,5 @@
 """Test doubles: a deterministic LLM and a scripted student; fresh PostgreSQL databases."""
 
-from __future__ import annotations
 
 import os
 import uuid

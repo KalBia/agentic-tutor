@@ -6,7 +6,6 @@ A request is verified in the message handler itself: an actor runs one handler a
 so the mailbox is the queue of decision D4 and writes to BWB never interleave.
 """
 
-from __future__ import annotations
 
 import asyncio
 import logging

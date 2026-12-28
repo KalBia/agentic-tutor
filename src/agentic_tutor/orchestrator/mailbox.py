@@ -7,7 +7,6 @@ The owner waits with ``await mailbox.receive()`` inside its own task; that wait
 is cancellable like any ``await``, and :meth:`Mailbox.close` wakes it up.
 """
 
-from __future__ import annotations
 
 import asyncio
 

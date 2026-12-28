@@ -1,6 +1,5 @@
 """The prototype: the TUT happy path as messages on the actor runtime (Report B, ch. 5 and 11)."""
 
-from __future__ import annotations
 
 import asyncio
 import io

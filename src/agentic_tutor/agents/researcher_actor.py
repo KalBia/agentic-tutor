@@ -6,7 +6,6 @@ the supplement cycle, with WynikUzupełnienia. The rules of the cycle live in
 :class:`~agentic_tutor.agents.session_actor.SessionActor`.
 """
 
-from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
