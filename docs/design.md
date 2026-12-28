@@ -146,7 +146,8 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    Nadzorca. Porażka stays reserved for the initial supplement (D1). In MUT only the
    question fails (`failure` in Odpowiedź). A point supplement in which nothing could be
    verified (`error` and no verdicts) counts as such a failure too, not as a gap without
-   materials. The initial supplement makes the same distinction: it still ends with porażka (D1), but
+   materials. So does a failed web search, unless a material got a verdict anyway. The initial
+   supplement makes the same distinction: it still ends with porażka (D1), but
    ZamknięcieSesji names the error and no KomunikatLuki is sent. The LangGraph session makes neither.
    To confirm with the team.
 12. **SymPy can only take an acceptance back.** The model copies up to five calculations of an
