@@ -57,6 +57,8 @@ class Student(Actor):
         self.received.append(msg)
         if msg.gaia_protocol is self.leave_at:
             self.say(self.supervisor, G.ZAKONCZENIE_SESJI, P.CANCEL)
+        elif msg.gaia_protocol is G.WYBOR_TRYBU and self.mode is None:
+            pass  # still thinking
         elif msg.performative is P.QUERY_REF:
             answers = {G.PROSBA_O_MATERIALY: {"goal": self.goal, "materials": []}, G.WYBOR_TRYBU: {"mode": self.mode}}
             self.tell(msg.sender, msg.reply(P.INFORM, answers.get(msg.gaia_protocol, {"answer": "dobrze"})))
@@ -383,7 +385,7 @@ async def test_crashing_reviewer_does_not_stop_the_sessions(run, monkeypatch):
 
 async def test_stopping_the_system_releases_whoever_waits_for_a_session(run):
     async with run(dead_letters=True) as r:
-        session = r.start(leave_at=None, mode="nic")  # asked for the mode again and again
+        session = r.start(leave_at=None, mode=None)  # an answer on its way could still close the session
         waiting = asyncio.create_task(session.wait())
         await wait_until(lambda: session.student.got(G.WYBOR_TRYBU))
         await r.system.stop()
