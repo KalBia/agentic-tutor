@@ -84,7 +84,7 @@ class TestDefaultDatabase:
 
     def test_default_url_is_the_one_of_the_env_template(self, monkeypatch):
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        template = Path(__file__).resolve().parents[1] / ".env.example"
+        template = Path(__file__).resolve().parents[2] / ".env.example"
         (line,) = [l for l in template.read_text().splitlines() if l.startswith("DATABASE_URL=")]
         assert migrate.DEFAULT_DATABASE_URL == line.removeprefix("DATABASE_URL=")
         assert migrate.database_url() == "postgresql://tutor:tutor@localhost:5432/agentic_tutor"
