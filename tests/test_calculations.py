@@ -1,6 +1,8 @@
 """The Reviewer's calculation tool: what it refutes, what it leaves alone and what it never runs."""
 
 import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -128,6 +130,21 @@ def test_child_process_is_stopped_and_its_first_results_are_used():
     begin = time.monotonic()
     assert find_refuted([TRUE, FALSE, endless, FALSE], timeout=3) == [FALSE]
     assert time.monotonic() - begin < 10
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs RLIMIT_AS")
+def test_calculations_are_checked_under_a_lower_memory_limit_of_the_system(monkeypatch):
+    import resource
+
+    low, run = 800 * 1024**2, subprocess.run
+    monkeypatch.setattr(
+        calculations.subprocess,
+        "run",
+        lambda *args, **options: run(
+            *args, **options, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (low, low))
+        ),
+    )
+    assert find_refuted([TRUE, FALSE]) == [FALSE]
 
 
 def test_child_process_gets_neither_our_environment_nor_long_input(monkeypatch):

@@ -210,13 +210,19 @@ def _far_apart(left: sp.Expr, right: sp.Expr, tolerance: sp.Float) -> bool | Non
     return bool(abs(a - b) > tolerance * max(sp.Integer(1), abs(a), abs(b)))
 
 
-def main() -> None:
+def limit_memory() -> None:
     try:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
-    except ImportError:  # Windows: only the time is limited
+        _, hard = resource.getrlimit(resource.RLIMIT_AS)
+        limit = MEMORY_LIMIT if hard == resource.RLIM_INFINITY else min(hard, MEMORY_LIMIT)
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    except (ImportError, OSError, ValueError):  # Windows, some versions of macOS: only the time is limited
         pass
+
+
+def main() -> None:
+    limit_memory()
     for left, right in json.load(sys.stdin):
         print("refuted" if is_refuted(left, right) else "-", flush=True)
 
