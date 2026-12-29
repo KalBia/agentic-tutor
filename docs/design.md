@@ -122,11 +122,12 @@ interrupts at most once and *at its top*, so resuming never repeats an LLM call.
    `spawn_session()` discards an old snapshot. `open_session_store()` keeps the snapshots in
    `TUTOR_DATA_DIR/_sessions.sqlite`; no entry point runs sessions on actors with it yet (the
    prototype keeps them in memory). The LangGraph session uses an in-memory checkpointer.
-8. **ProśbaOMateriały runs in the conversation of the ZlecenieUzupełnieniaBazy order.** The
-   Researcher asks the student for the goal and materials with the order's
-   `conversation-id` instead of opening its own conversation, which ties the request to the
-   order but makes one conversation-id cover two protocols and three agents. It is the one
-   deviation of the prototype's log from Report B (chapter 11.2); to confirm with the team.
+8. **ProśbaOMateriały opens its own conversation** (fixed 2026-12-28, was decision D1). The
+   Researcher asks the student for the goal and materials with `new_conversation_id(session_id,
+   "materialy")` instead of reusing the order's `conversation-id`. One conversation-id now
+   covers one protocol (fipa-query) and two agents (Researcher, AgentStudenta), as 11.2
+   describes. Previously the order's conversation-id was reused, making one id cover two
+   protocols and three agents — the one deviation of the prototype's log from Report B.
 9. **An initial order also succeeds when BWB already covers the goal** (`already_covered` in
    WynikUzupełnienia, no new fragments). The report allows success only after an acceptance in
    the current cycle, but known materials are not verified again (decision 5), so every new
