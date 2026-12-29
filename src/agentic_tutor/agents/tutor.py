@@ -77,10 +77,17 @@ only the general method; false only for a notion with nothing to work out.
   must not be a sentence of the step.
 Then "solution": work out the control question line by line, as carefully as in an exam, and
 only then "expected_answer": its result. The student sees neither.
-Write formulas in LaTeX between dollar signs, simple fractions and numbers as plain text.
-Then "equalities": first the task, then the example, "left" what is calculated and "right" your
-result, only when a computer algebra system can check them. Check roots and eigenvalues by
-putting each of them into the equation: left "2**2 - 5*2 + 6", right "0". Syntax: """ + SYNTAX + """
+Everything the student reads ("content", "example", "control_question") is written as in a
+textbook: every formula in LaTeX between dollar signs, like $2\\pi i$, $|z - 2i| = 1$ or
+$\\lim_{z \\to 2i} (z - 2i) f(z) = \\frac{1}{4i}$, simple fractions and numbers as plain text.
+Never use the notation of a program there: no "**", no "*" for multiplication, no "pi" or "I"
+in words, no "limit(...)" or "residue(...)". The task must not repeat the data of the example.
+Then "equalities", the only field in the syntax of a computer algebra system: first the task,
+then the example, "left" what is calculated and "right" your result, only when such a system
+can check them. Check roots and eigenvalues by
+putting each of them into the equation: left "2**2 - 5*2 + 6", right "0". Check an integral over
+a closed curve with residues, never with integrate: left "2*pi*I*residue(1/(z**2 + 4), z, 2*I)",
+right "pi/2". Syntax: """ + SYNTAX + """
 Example: left "1/4 + 2/3", right "11/12".
 
 The earlier steps of the session are listed when there are any. Do not repeat their
@@ -101,6 +108,8 @@ Then decide:
 - "powtórzenie": wrong or missing — repeat the step differently.
 Give brief feedback in Polish. After a wrong answer say where the mistake is and show the
 correct solution. Do not ask anything in the feedback, the student cannot reply to it.
+Write formulas in the feedback in LaTeX between dollar signs, like $z^2 + 4$ or $2\\pi i$, also
+when the step or the question uses the notation of a program ("z**2", "2*I").
 Use no verb forms that show the gender of the student: "Wynik jest poprawny", not
 "Obliczyłeś" or "Obliczyłaś"."""
 
