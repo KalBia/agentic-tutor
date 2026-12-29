@@ -191,7 +191,7 @@ def test_without_dist_the_root_is_not_served(tmp_path):
 
 
 def test_the_web_app_offers_every_format_the_backend_parses():
-    protocol = Path(__file__).resolve().parents[1] / "web" / "src" / "protocol.ts"
+    protocol = Path(__file__).resolve().parents[2] / "web" / "src" / "protocol.ts"
     match = re.search(r"ACCEPTED_EXTENSIONS = \[(.*?)\]", protocol.read_text(encoding="utf-8"))
     assert match, "ACCEPTED_EXTENSIONS not found in web/src/protocol.ts"
     assert set(re.findall(r'"(\.[a-z]+)"', match.group(1))) == SUPPORTED_SUFFIXES
