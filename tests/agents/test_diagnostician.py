@@ -1,6 +1,5 @@
 """The Diagnostyk actor: interview, coverage of the gaps, hand-over to the Tutor."""
 
-from __future__ import annotations
 
 from contextlib import asynccontextmanager
 

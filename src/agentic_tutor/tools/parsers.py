@@ -14,7 +14,6 @@ The optional packages are installed with ``uv sync --extra docs``; when one
 is missing the loader raises :class:`MaterialError` saying so.
 """
 
-from __future__ import annotations
 
 import codecs
 import io

@@ -1,6 +1,5 @@
 """The mailbox: unbounded FIFO delivery, cooperative close, cancellable receive."""
 
-from __future__ import annotations
 
 import asyncio
 

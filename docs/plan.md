@@ -2,7 +2,7 @@
 
 Project: multi-agent tutor system supporting self-study of technical students (AASD course project).
 Team: Kalina Białek (KB), Michał Gocławski (MG), Adam Mielewski (AM), Adrian Zalewski (AZ).
-Start: Wednesday, 2 December 2026. Deadline: Wednesday, 23 December 2026.
+Start: Wednesday, 2 December 2026. Deadline: Tuesday, 29 December 2026 (moved from 23 Dec).
 Basis: Report A (problem identification, architecture, technology stack) and the final Report B (Gaia + BPMN + FIPA design: 6 agent types, 7 roles, 19 interaction protocols, 28 organizational rules). This plan implements exactly that design; it introduces nothing new.
 
 ## Division of work
@@ -26,7 +26,7 @@ Timebox: 90 minutes, one person drives, the other three follow; no database and 
 
 ### Week 1 (2–8 Dec): foundations and setup
 
-- [x] Public repo aasd-tutor: docs/, src/orchestrator/, src/agents/, src/tools/, src/kb/, web/, tests/, CI on pull requests (KB)
+- [x] Public repo `agentic-tutor`: docs/, src/agentic_tutor/orchestrator/, src/agentic_tutor/agents/, src/agentic_tutor/tools/, src/agentic_tutor/kb/, web/, tests/, CI on pull requests (KB)
   - Note: the modules live under `src/agentic_tutor/` (`orchestrator/`, `agents/`, `tools/`, `kb/`, `api/`); `web/` is at the repository root.
 - [x] docker-compose with PostgreSQL + pgvector, .env template, README (KB)
 - [x] Actor runtime: asyncio mailboxes, message router, supervision tree (KB)
@@ -53,10 +53,9 @@ Timebox: 90 minutes, one person drives, the other three follow; no database and 
 - [ ] Unit tests for the 19 protocols, BWB monotonicity, attempt counter (AM, MG)
 - [ ] FIPA conformance check against Report B chapter 11; Nadzorca restart test (KB)
 - [ ] UI error paths: gap message, failed initial fill, neutral end; demo script (AZ)
-- [ ] Concierge dry run per Report A (group A vs group B), record timings (all)
 - [ ] Docs: README, architecture notes, protocol reference; code freeze and regression on 22 Dec (KB, all)
 
-### 23 Dec (Wednesday): submission
+### 29 Dec (Tuesday): submission
 
 - [ ] Final package: repository link, demo recording, report; submit before the deadline (all)
 

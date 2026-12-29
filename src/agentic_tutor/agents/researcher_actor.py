@@ -6,7 +6,6 @@ the supplement cycle, with WynikUzupełnienia. The rules of the cycle live in
 :class:`~agentic_tutor.agents.session_actor.SessionActor`.
 """
 
-from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
@@ -88,7 +87,9 @@ class ResearcherActor(SessionActor):
         return self.agent.result_message(order, SupplementResult(success=False, error=error_name(error)))
 
     async def _initial_supplement(self, order: ACLMessage, subject: str) -> SupplementResult:
-        query = self.agent.materials_query(self.student, order.conversation_id)
+        query = self.agent.materials_query(
+            self.student, new_conversation_id(self.agent.session_id, "materialy")
+        )
         answer = await self._result_of(query)  # a person: no time limit
         goal = str(answer.content.get("goal") or "").strip() or subject
         materials = [Material.model_validate(m) for m in answer.content.get("materials") or []]

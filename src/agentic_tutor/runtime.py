@@ -1,6 +1,5 @@
 """Wiring: builds the agents of one session (agent model, section 8) and starts them as actors."""
 
-from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass

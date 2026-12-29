@@ -1,6 +1,5 @@
 """The actor base class: dispatch by Gaia protocol, ask/reply correlation, failures."""
 
-from __future__ import annotations
 
 import asyncio
 

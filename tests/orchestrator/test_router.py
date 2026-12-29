@@ -1,6 +1,5 @@
 """The message router: delivery by name, dead letters, message log, observers."""
 
-from __future__ import annotations
 
 import threading
 

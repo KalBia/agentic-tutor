@@ -1,6 +1,5 @@
 """AgentStudenta of the web page: translation in both directions and what the student may not do."""
 
-from __future__ import annotations
 
 from contextlib import asynccontextmanager
 

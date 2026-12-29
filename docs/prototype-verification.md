@@ -31,8 +31,8 @@ report row says. *Deviates* is explained in the last column.
 | 2 | 1 | Nadzorca → AgentStudenta | StartSesji, `agree` (fipa-request) | 11.1 StartSesji: request / (agree \| refuse) | conforms — same conversation as #1, in-reply-to = reply-with of #1 |
 | 3 | 2 | Nadzorca → Researcher | ZlecenieUzupełnieniaBazy, `request` (fipa-request) | ch. 5 and 11.1 ZlecenieUzupełnieniaBazy | conforms (content note N5) |
 | 4 | 2 | Researcher → Nadzorca | ZlecenieUzupełnieniaBazy, `agree` (fipa-request) | 11.1 ZlecenieUzupełnieniaBazy | conforms — paired with #3 |
-| 5 | 3 | Researcher → AgentStudenta | ProśbaOMateriały, `query-ref` (fipa-query) | ch. 5 and 11.1 ProśbaOMateriały / PrzekazanieCeluiMateriałów | **deviates (D1):** conversation-id is the one of the order (#3) |
-| 6 | 3 | AgentStudenta → Researcher | PrzekazanieCeluiMateriałów, `inform` (fipa-query) | same row: query-ref / inform | conforms as a reply to #5 (in-reply-to = reply-with of #5); inherits the conversation-id of D1 |
+| 5 | 3 | Researcher → AgentStudenta | ProśbaOMateriały, `query-ref` (fipa-query) | ch. 5 and 11.1 ProśbaOMateriały / PrzekazanieCeluiMateriałów | conforms — own conversation-id (`s1-materialy-…`) |
+| 6 | 3 | AgentStudenta → Researcher | PrzekazanieCeluiMateriałów, `inform` (fipa-query) | same row: query-ref / inform | conforms as a reply to #5 (in-reply-to = reply-with of #5, same conversation-id) |
 | 7 | 4 | Researcher → Reviewer | PrzekazanieMateriałów, `request` (fipa-request), course material | ch. 5 and 11.1 PrzekazanieMateriałów / Werdykt | conforms |
 | 8 | 4 | Reviewer → Researcher | PrzekazanieMateriałów, `agree` (fipa-request) | 11.1: request / (agree \| refuse), inform | conforms — paired with #7 |
 | 9 | 4 | Reviewer → Researcher | Werdykt, `inform` (fipa-request) | same row: "każdy werdykt … jest aktem inform" | conforms — in-reply-to = reply-with of #7 |
@@ -60,9 +60,11 @@ report row says. *Deviates* is explained in the last column.
 | 31 | 13 | Nadzorca → Diagnostyk | ZamknięcieSesji, `cancel` (fipa-request) | same row (ZlecenieDiagnozy) | conforms (notes N1, N2) |
 | 32 | 13 | Nadzorca → Tutor | ZamknięcieSesji, `inform` (fipa-request) | same row: "inform dla pozostałych (np. Tutor w trybie TUT)" | conforms (note N1) |
 
-**Outcome: 30 of the 32 messages conform; one deviates (#5, D1), and #6 inherits it; one is an
+**Outcome: 31 of the 32 messages conform; one is an
 addition (#27, A1).** The
 second deviation found in the first check (D2, the missing `agree` before the Werdykt) is fixed.
+The first deviation (D1, ProśbaOMateriały conversation-id) was fixed on 2026-12-28 — the
+Researcher now opens its own conversation (`s1-materialy-…`) instead of reusing the order's.
 The report's ZamknięcieSesji row names the student first and then BADACZ, DIAGNOSTYK and the
 Tutor in that order (ch. 5 and Table 3, flows 30–33); the log has the same order.
 
@@ -78,17 +80,11 @@ Each item says what the report states, what the log shows, and whether it is a b
 
 ### Deviation from the report text
 
-**D1 — ProśbaOMateriały uses the conversation-id of the ZlecenieUzupełnieniaBazy order (#5, #6).**
-Confirmed. Report: 11.2 defines `conversation-id` as the unique identifier of a conversation,
-and ch. 5 lists ProśbaOMateriały / PrzekazanieCeluiMateriałów as its own exchange (Researcher →
-AgentStudenta, FIPA-Query), separate from the order (Nadzorca → Researcher, FIPA-Request).
-Log: #5 and #6 carry `s1-zlecenie-…`, the conversation of #3, #4, #13 and #30. Code:
-`ResearcherActor` (since Week 2 in `agents/researcher_actor.py`) passes `order.conversation_id` on
-purpose, so it is a design choice, not an accident. It costs nothing
-for the student, who only sees messages #5 and #6 of that conversation and so can still tell
-the thread apart from `s1-wywiad-N`, `s1-tryb-…` and `s1-krok-…`. It does mean one
-conversation-id covers two protocols (fipa-request and fipa-query) and three agents, which
-11.2 does not describe. To confirm with the team; also listed as decision 8 in `docs/design.md`. Not changed.
+**D1 — ProśbaOMateriały used the conversation-id of the ZlecenieUzupełnieniaBazy order: fixed 2026-12-28.**
+The Researcher now opens its own conversation (`new_conversation_id(session_id, "materialy")`)
+instead of passing `order.conversation_id`. Messages #5 and #6 carry `s1-materialy-…`, separate
+from the order's `s1-zlecenie-…`. One conversation-id now covers one protocol and two agents,
+as 11.2 describes.
 
 **D2 — The Reviewer sent no `agree` before the Werdykt: fixed.** What was wrong: 11.1 maps
 PrzekazanieMateriałów / Werdykt onto "request / (agree | refuse), inform", but the Reviewer

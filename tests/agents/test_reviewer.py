@@ -1,6 +1,5 @@
 """The Reviewer actor: verification, re-verification and the acts that answer them."""
 
-from __future__ import annotations
 
 import sqlite3
 import threading

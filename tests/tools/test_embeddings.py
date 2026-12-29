@@ -1,6 +1,5 @@
 """Both embedders: request format and batching (mocked endpoint), determinism, size, normalisation."""
 
-from __future__ import annotations
 
 import math
 

@@ -1,6 +1,5 @@
 """The Researcher actor: its protocols against a scripted student, Reviewer and requester."""
 
-from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager

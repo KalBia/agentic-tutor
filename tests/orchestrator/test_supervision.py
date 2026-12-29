@@ -1,6 +1,5 @@
 """The supervision tree: restarts within a budget, escalation, graceful stop, broadcast."""
 
-from __future__ import annotations
 
 import asyncio
 

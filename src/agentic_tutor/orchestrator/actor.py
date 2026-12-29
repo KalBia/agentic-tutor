@@ -15,7 +15,6 @@ handler that raises does not kill the task silently: the loop exits with
 restart or an escalation.
 """
 
-from __future__ import annotations
 
 import asyncio
 import inspect
