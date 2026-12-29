@@ -1,6 +1,5 @@
 """Sessions behind the WebSocket: whole sessions on the real agents with a fake model."""
 
-from __future__ import annotations
 
 import asyncio
 import json

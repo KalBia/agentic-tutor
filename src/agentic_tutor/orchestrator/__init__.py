@@ -54,7 +54,6 @@ handler of one actor calls ``await self.ask(...)`` and the actor keeps
 receiving while it waits, so the reply is never stuck behind the handler.
 """
 
-from __future__ import annotations
 
 from agentic_tutor.orchestrator.actor import (
     DEFAULT_ASK_TIMEOUT,

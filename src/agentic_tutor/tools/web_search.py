@@ -24,7 +24,6 @@ Provider APIs (checked against their documentation):
   parameters; results are in ``web.results[].title / url / description``.
 """
 
-from __future__ import annotations
 
 import hashlib
 import logging

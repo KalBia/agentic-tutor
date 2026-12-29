@@ -1,6 +1,5 @@
 """The Tutor actor: NAUCZYCIEL step by step, MENTOR question by question, and its rules."""
 
-from __future__ import annotations
 
 from contextlib import asynccontextmanager
 

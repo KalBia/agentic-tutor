@@ -1,6 +1,5 @@
 """Chunking invariants: size limit, overlap, no empty chunks, aware of paragraphs and sentences."""
 
-from __future__ import annotations
 
 import itertools
 

@@ -4,7 +4,6 @@ The keyword ranking and the validation errors are checked against the SQLite
 implementation, so both storages behave the same for the agents.
 """
 
-from __future__ import annotations
 
 import math
 import random

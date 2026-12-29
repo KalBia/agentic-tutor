@@ -1,6 +1,5 @@
 """Whole sessions on the actor runtime: the real agents, a scripted student and a fake model."""
 
-from __future__ import annotations
 
 import asyncio
 import threading

@@ -3,7 +3,6 @@
 No network: ``httpx.MockTransport`` answers both the search APIs and the pages.
 """
 
-from __future__ import annotations
 
 import json
 

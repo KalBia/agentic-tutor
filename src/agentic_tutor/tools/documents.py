@@ -6,7 +6,6 @@ HTML, local files or ``http(s)://`` URLs) and splitting in
 document into :class:`~agentic_tutor.ontology.Material` chunks.
 """
 
-from __future__ import annotations
 
 import hashlib
 from pathlib import Path

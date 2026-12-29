@@ -1,6 +1,5 @@
 """The Nadzorca actor: every path to the end of a session, and crashes on the way."""
 
-from __future__ import annotations
 
 import json
 from contextlib import asynccontextmanager

@@ -1,6 +1,5 @@
 """``WS /api/ws/session``: one connection is one session of one student."""
 
-from __future__ import annotations
 
 import asyncio
 import json

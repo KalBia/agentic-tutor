@@ -5,7 +5,6 @@ what the student does becomes ACL messages. Its public methods are called by the
 from the event loop; they never wait.
 """
 
-from __future__ import annotations
 
 import re
 from collections.abc import Callable

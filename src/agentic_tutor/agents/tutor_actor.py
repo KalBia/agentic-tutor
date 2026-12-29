@@ -4,7 +4,6 @@ PrzekazanieListyLuk starts NAUCZYCIEL, ZlecenieTrybuPytań starts MENTOR; a sess
 one of them. The rules of teaching live in :class:`~agentic_tutor.agents.tutor.TeachingPlan`.
 """
 
-from __future__ import annotations
 
 import logging
 

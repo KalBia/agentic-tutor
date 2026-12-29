@@ -9,7 +9,6 @@ Reads a JSON list of ``[left, right]`` and prints one line per pair, as soon as 
 Run as a file, so it must import nothing but the standard library and SymPy.
 """
 
-from __future__ import annotations
 
 import ast
 import itertools

@@ -25,7 +25,6 @@ it is a separate conversation with the per-subject Reviewer, handled by
 AgentStudenta (see ``cli.py``).
 """
 
-from __future__ import annotations
 
 from typing import Any
 

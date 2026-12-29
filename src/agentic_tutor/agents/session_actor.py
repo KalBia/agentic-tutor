@@ -5,7 +5,6 @@ actor runs one handler at a time, so ZamknięcieSesji would otherwise wait until
 (a model call, a question to the student, a supplement cycle) is done.
 """
 
-from __future__ import annotations
 
 import asyncio
 import logging

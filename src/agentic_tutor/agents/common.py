@@ -1,6 +1,5 @@
 """Helpers shared by agents that may hit a gap in BWB (Diagnostyk, Tutor)."""
 
-from __future__ import annotations
 
 from agentic_tutor.acl import (
     ACLMessage,
