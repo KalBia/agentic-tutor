@@ -53,6 +53,10 @@ def test_false_calculations_are_refuted(left, right):
         # true, but SymPy itself calculates another value
         ("integrate(2*I*exp(I*t)/(2*exp(I*t) - 1), t, 0, 2*pi)", "2*pi*I"),
         ("integrate(ln(x)/(1 + x), x, 0, 1)", "-pi**2/12"),
+        # over a circle, which the model writes with points of the plane as bounds
+        ("integrate(1/(z**2 + 1), (z, I, I))", "pi"),
+        ("integrate(1/(z**2 + 4), (z, 2*I - 1, 2*I + 1))", "pi/2"),
+        ("2*pi*I*residue(1/(z**2 + 4), z, 2*I)", "pi/2"),
         # definitions and functions given elsewhere in the text
         ("integrate(1/(1 + x**2), x, -oo, oo)", "I"),
         ("diff(y, x)", "2*x*y"),

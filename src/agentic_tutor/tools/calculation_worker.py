@@ -135,6 +135,9 @@ class Side:
             case "residue", [point]:
                 return sp.residue(expression, variable, point)
             case "integrate", [lower, upper]:  # never indefinite: the constant would differ
+                if lower.is_extended_real is False or upper.is_extended_real is False:
+                    # Usually an integral over a closed curve, which has no bounds to write down.
+                    raise CannotCheck("over which curve?")
                 return (sp.Integral if self.numeric else sp.integrate)(expression, (variable, lower, upper))
             case "summation", [lower, upper]:
                 return (sp.Sum if self.numeric else sp.summation)(expression, (variable, lower, upper))
